@@ -6,7 +6,7 @@ const { fakeSupabase, hasStep } = require('../test-helpers/fake-supabase.cjs');
 const quiet = (logs) => ({ error: (...args) => logs.push(args), log() {} });
 
 // Activación: compensación cuando falla a medias (Q02-4). Login: telemetría que no rompe el acceso (Q02-5).
-function setup({ db = () => undefined, deleteUserError = null, signIn } = {}) {
+function setup({ db = () => undefined, deleteUserError = null, createUserError = null, signIn, getUser } = {}) {
   const logs = [];
   const attempts = [];
   const authCalls = { deleted: [], created: [] };
@@ -16,8 +16,9 @@ function setup({ db = () => undefined, deleteUserError = null, signIn } = {}) {
     return db(call);
   });
   client.auth = {
+    getUser,
     admin: {
-      createUser: async (input) => { authCalls.created.push(input.email); return { data: { user: { id: 'auth1' } }, error: null }; },
+      createUser: async (input) => { authCalls.created.push(input.email); return { data: { user: createUserError ? null : { id: 'auth1' } }, error: createUserError }; },
       deleteUser: async (id) => { authCalls.deleted.push(id); return { error: deleteUserError }; },
     },
   };
@@ -28,6 +29,7 @@ function setup({ db = () => undefined, deleteUserError = null, signIn } = {}) {
       createAuthClient: () => ({ auth: { signInWithPassword: signIn ?? (async () => ({ data: { session: { s: 1 }, user: { id: 'auth1' } }, error: null })) } }),
     },
     '../utils/auth.logger': { logAuthAttempt: async (entry) => { attempts.push(entry); } },
+    '../utils/auth-errors': loadTs(__dirname + '/../utils/auth-errors.ts'),
     '../services/auth-context.service': { getMembershipsByUserId: async () => [] },
   }, { console: quiet(logs) });
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
@@ -122,7 +124,7 @@ test('login sin membresía activa responde 401 igual que una contraseña incorre
   await unknown.controller.login({ body: { participant_code: 'NOEXISTE', password: 'Nueva-123' } }, unknown.res);
   const wrong = setup({
     db: loginDb(null),
-    signIn: async () => ({ data: { session: null, user: null }, error: { message: 'Invalid login credentials' } }),
+    signIn: async () => ({ data: { session: null, user: null }, error: { code: 'invalid_credentials', status: 400, message: 'Invalid login credentials' } }),
   });
   await wrong.controller.login({ body: { participant_code: 'COD1', password: 'incorrecta' } }, wrong.res);
   assert.equal(unknown.res.statusCode, 401);
@@ -198,7 +200,8 @@ test('el conteo excluye los bloqueos LOCKED para que no renueven la ventana de 1
   const counts = [];
   const h = setup({ db: (call) => { if (call.table === 'auth_attempts') counts.push(call); return lockDb({ count: 0 })(call); } });
   await h.controller.login({ body: loginBody }, h.res);
-  assert.ok(hasStep(counts[0].steps, 'or', 'failure_reason.is.null,failure_reason.neq.LOCKED'));
+  assert.deepEqual(JSON.parse(JSON.stringify(counts[0].steps.find(step => step[0] === 'in'))),
+    ['in', 'failure_reason', ['MEMBERSHIP_NOT_FOUND', 'INVALID_CREDENTIALS']]);
 });
 
 test('si la consulta de conteo devuelve error, registra con console.error y no bloquea', async () => {
@@ -219,4 +222,56 @@ test('si la consulta de conteo lanza una excepcion, tampoco bloquea', async () =
   await h.controller.login({ body: loginBody }, h.res);
   assert.equal(h.res.statusCode, 200);
   assert.ok(h.logs.some((args) => String(args[0]).includes('contar los intentos fallidos') && String(args[1]).includes('red caida')));
+});
+
+test('login conserva 429 y responde 503 ante Auth o base no disponibles sin registrar fallo de credencial', async () => {
+  const events = [
+    { expected: 429, error: { status: 429 } },
+    { expected: 429, error: { code: 'over_request_rate_limit' } },
+    { expected: 503, error: { status: 503 } },
+    { expected: 503, error: { status: 401, message: 'Invalid API key' } },
+    { expected: 503, error: { name: 'AuthRetryableFetchError', status: 0 } },
+    { expected: 503, error: { code: 'request_timeout', status: 400 } },
+    { expected: 503, throws: true },
+    { expected: 503, table: 'event_memberships' },
+    { expected: 503, table: 'users' },
+  ];
+  for (const event of events) {
+    const h = setup({
+      db: (call) => call.table === event.table ? { error: { message: 'offline' } } : lockDb()(call),
+      signIn: async () => {
+        if (event.throws) throw new Error('network');
+        return { data: { session: null, user: null }, error: event.error };
+      },
+    });
+    await h.controller.login({ body: loginBody }, h.res);
+    assert.equal(h.res.statusCode, event.expected);
+    assert.match(h.res.body.error, /espera|intenta/i);
+    assert.equal(h.attempts.length, 0);
+  }
+});
+
+test('activación distingue saturación y fallos transitorios de la contraseña inicial', async () => {
+  for (const [error, expected] of [
+    [{ status: 429, message: 'limit interno' }, 429],
+    [{ status: 503, message: 'infra interna' }, 503],
+    [{ name: 'AuthUnknownError', message: 'gateway sin JSON' }, 503],
+    [{ code: 'weak_password', status: 422, message: 'Contraseña débil' }, 400],
+  ]) {
+    const h = setup({ db: activationDb(), createUserError: error });
+    await h.controller.activateAccount({ body }, h.res);
+    assert.equal(h.res.statusCode, expected);
+    assert.equal(h.writes.length, 0);
+    assert.equal(h.attempts.length, expected === 400 ? 1 : 0);
+  }
+});
+
+test('el contexto de una sesión conserva 429 y 503, y rechaza un JWT inválido', async () => {
+  for (const [error, expected] of [
+    [{ status: 429 }, 429], [{ status: 503 }, 503], [{ code: 'bad_jwt', status: 401 }, 401],
+  ]) {
+    const h = setup({ getUser: async () => ({ data: { user: null }, error }) });
+    await h.controller.getAuthContext({ auth: { token: 't' } }, h.res);
+    assert.equal(h.res.statusCode, expected);
+  }
 });

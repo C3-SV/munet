@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
 import { getAuthContextBySupabaseAuthId } from '../services/auth-context.service';
 import { logAudit } from '../utils/audit.logger';
+import { sendAuthUnavailable, sendAuthUserFailure } from '../utils/auth-errors';
 import { canModerateRole, isAdminRole, isSuperAdminRole } from '../utils/rbac.utils';
 import type { AuthMembership } from '../types/auth-context';
 
@@ -41,7 +42,7 @@ export const requireAuth = async (
     );
 
     if (authError || !authData.user?.id) {
-      return res.status(401).json({ error: 'Sesion invalida o expirada' });
+      return sendAuthUserFailure(res, authError, 'Sesion invalida o expirada');
     }
 
     const authContext = await getAuthContextBySupabaseAuthId(authData.user.id);
@@ -68,7 +69,7 @@ export const requireAuth = async (
     return next();
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ error: 'No se pudo validar la sesion' });
+    return sendAuthUnavailable(res);
   }
 };
 

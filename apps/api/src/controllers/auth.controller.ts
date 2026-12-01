@@ -2,6 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { supabaseAdmin, createAuthClient } from "../lib/supabase";
 import { logAuthAttempt } from "../utils/auth.logger";
+import { authAvailabilityStatus, sendAuthUnavailable, sendAuthUserFailure } from "../utils/auth-errors";
 import { getMembershipsByUserId } from "../services/auth-context.service";
 
 type ActivateAccountBody = {
@@ -71,7 +72,7 @@ export const activateAccount = async (
         }
 
         // 1. buscar membership
-        const { data: membership, error: findError } = await supabaseAdmin
+        const { data: membership, error: findError, status: findStatus } = await supabaseAdmin
             .from("event_memberships")
             .select("*")
             .eq("participant_code", participant_code)
@@ -82,9 +83,7 @@ export const activateAccount = async (
 
         if (findError) {
             console.error(findError);
-            return res
-                .status(500)
-                .json({ error: "Error consultando membership" });
+            return sendAuthUnavailable(res, authAvailabilityStatus({ status: findStatus }));
         }
 
         if (!membership) {
@@ -153,16 +152,14 @@ export const activateAccount = async (
             return res.status(401).json({ error: "Credenciales invalidas" });
         }
 
-        const { data: userRecord, error: userFindError } = await supabaseAdmin
+        const { data: userRecord, error: userFindError, status: userFindStatus } = await supabaseAdmin
             .from("users")
             .select("email")
             .eq("id", membership.user_id)
             .single();
 
         if (userFindError || !userRecord) {
-            return res
-                .status(500)
-                .json({ error: "Error consultando el usuario base" });
+            return sendAuthUnavailable(res, authAvailabilityStatus({ status: userFindStatus }));
         }
 
         // Usamos su correo real si existe, si no, usamos el fallback
@@ -179,6 +176,12 @@ export const activateAccount = async (
             });
         // email_confirm true evita dependencia de flujo de verificacion por correo en onboarding.
 
+        const unavailableStatus = authAvailabilityStatus(authError);
+        if (unavailableStatus) {
+            console.error("Auth no disponible al activar", authError?.code, authError?.status);
+            return sendAuthUnavailable(res, unavailableStatus);
+        }
+
         if (authError) {
             // Si falla Auth, no avanzamos updates locales para evitar inconsistencias.
             await logAuthAttempt({
@@ -193,7 +196,8 @@ export const activateAccount = async (
             return res.status(400).json({ error: authError.message });
         }
 
-        const authUserId = authData.user.id;
+        const authUserId = authData.user?.id;
+        if (!authUserId) return sendAuthUnavailable(res);
 
         // 5. actualizar users 
         const { error: userError } = await supabaseAdmin
@@ -258,7 +262,7 @@ export const activateAccount = async (
         return res.json({ success: true });
     } catch (error) {
         console.error(error);
-        return res.status(500).json({ error: "Error interno" });
+        return sendAuthUnavailable(res);
     }
 };
 
@@ -280,8 +284,7 @@ const isLoginLocked = async (participantCode: string) => {
             .eq("participant_code", participantCode)
             .eq("attempt_type", "LOGIN")
             .eq("result", "FAILURE")
-            // Los bloqueos LOCKED tambien son FAILURE: se excluyen para que no renueven la ventana.
-            .or("failure_reason.is.null,failure_reason.neq.LOCKED")
+            .in("failure_reason", ["MEMBERSHIP_NOT_FOUND", "INVALID_CREDENTIALS"])
             .gte("created_at", since);
 
         if (error) {
@@ -308,9 +311,10 @@ type LoginBody = {
 // - devuelve sesión + memberships para contexto frontend
 export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
     try {
-        const { participant_code, password } = req.body;
+        const { participant_code: rawCode, password } = req.body ?? {};
+        const participant_code = typeof rawCode === "string" ? rawCode.trim() : "";
 
-        if (!participant_code?.trim() || !password?.trim()) {
+        if (!participant_code || typeof password !== "string" || !password.trim()) {
             // Validacion temprana evita consultas innecesarias a DB/Auth.
             return res
                 .status(400)
@@ -331,7 +335,7 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
         }
 
         // 1. buscar memberships activas por codigo participante
-        const { data: memberships, error: membershipsError } =
+        const { data: memberships, error: membershipsError, status: membershipsStatus } =
             await supabaseAdmin
                 .from("event_memberships")
                 .select("id, event_id, user_id, account_status")
@@ -340,7 +344,12 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
                 .is("deleted_at", null);
         // Login ignora memberships borradas/logicamente desactivadas.
 
-        if (membershipsError || !memberships?.length) {
+        if (membershipsError) {
+            console.error("No se pudieron consultar las membresías de login", membershipsError.message);
+            return sendAuthUnavailable(res, authAvailabilityStatus({ status: membershipsStatus }));
+        }
+
+        if (!memberships?.length) {
             // participant_code inexistente o no activo: mismo 401 que una contraseña incorrecta,
             // para no revelar qué códigos existen (Q02-2). El motivo real queda solo en el log.
             await logAuthAttempt({
@@ -364,13 +373,18 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
         }
 
         // 2. obtener usuario
-        const { data: user, error: userError } = await supabaseAdmin
+        const { data: user, error: userError, status: userStatus } = await supabaseAdmin
             .from("users")
             .select("*")
             .eq("id", uniqueUserIds[0])
-            .single();
+            .maybeSingle();
 
-        if (userError || !user) {
+        if (userError) {
+            console.error("No se pudo consultar el usuario de login", userError.message);
+            return sendAuthUnavailable(res, authAvailabilityStatus({ status: userStatus }));
+        }
+
+        if (!user) {
             return res.status(404).json({ error: "Usuario no encontrado" });
         }
 
@@ -388,8 +402,8 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
             });
         // La autenticacion final vive en Supabase Auth, no en hash local por membership.
 
-        if (authError || !authData.session || !authData.user) {
-            // Centralizamos fallo de autenticacion en 401 uniforme.
+        const unavailableStatus = authAvailabilityStatus(authError);
+        if (authError?.code === "invalid_credentials" && !unavailableStatus) {
             await logAuthAttempt({
                 event_id: memberships[0]?.event_id,
                 participant_code,
@@ -399,6 +413,15 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
                 failure_reason: "INVALID_CREDENTIALS",
             });
             return res.status(401).json({ error: "Credenciales invalidas" });
+        }
+
+        if (authError?.code === "user_banned" || authError?.code === "email_not_confirmed") {
+            if (!unavailableStatus) return res.status(401).json({ error: "Credenciales invalidas" });
+        }
+
+        if (authError || !authData.session || !authData.user) {
+            console.error("Auth no disponible al ingresar", authError?.code, authError?.status);
+            return sendAuthUnavailable(res, unavailableStatus);
         }
 
         // 4. actualizar ultimo login
@@ -439,7 +462,7 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
         });
     } catch (error) {
         console.error(error);
-        return res.status(500).json({ error: "Error interno" });
+        return sendAuthUnavailable(res);
     }
 };
 
@@ -456,7 +479,7 @@ export const getAuthContext = async (req: Request, res: Response) => {
         );
 
         if (error || !data.user) {
-            return res.status(401).json({ error: "Sesion invalida" });
+            return sendAuthUserFailure(res, error, "Sesion invalida");
         }
 
         return res.json({
@@ -465,8 +488,6 @@ export const getAuthContext = async (req: Request, res: Response) => {
         });
     } catch (error) {
         console.error(error);
-        return res
-            .status(500)
-            .json({ error: "No se pudo cargar el contexto de sesion" });
+        return sendAuthUnavailable(res);
     }
 };

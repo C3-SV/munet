@@ -16,8 +16,12 @@ const limiter = (limit: number, keyGenerator?: (req: Request) => string) => rate
   },
 });
 
-// Ambas rutas comparten presupuesto para impedir alternar login y activacion.
-export const authIpLimiter = limiter(30);
+// Las rutas públicas de autenticación comparten el presupuesto por IP.
+const configuredAuthIpLimit = process.env.AUTH_IP_LIMIT_PER_MINUTE?.trim() ?? '';
+const authIpLimit = Number(configuredAuthIpLimit);
+export const authIpLimiter = limiter(
+  /^\d+$/.test(configuredAuthIpLimit) && Number.isSafeInteger(authIpLimit) && authIpLimit > 0 ? authIpLimit : 30
+);
 export const authParticipantLimiter = limiter(10, (req) => {
   const code = typeof req.body?.participant_code === 'string' ? req.body.participant_code.trim().toUpperCase() : '';
   return JSON.stringify([req.ip, code]);

@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const ts = require('typescript');
 require('ts-node').register({ project: 'apps/api/tsconfig.json' });
 
-function harness({ memberships = [], invalidToken = false, token = 'Bearer valido', resource = { data: null }, auditError = null, authContextResult = undefined, authContextError = null } = {}) {
+function harness({ memberships = [], invalidToken = false, token = 'Bearer valido', resource = { data: null }, auditError = null, authContextResult = undefined, authContextError = null, getUserError = null } = {}) {
   const calls = [];
   const queries = [];
   const authContextCalls = [];
@@ -26,7 +26,8 @@ function harness({ memberships = [], invalidToken = false, token = 'Bearer valid
       return query;
     }, auth: { async getUser(value) {
       calls.push(value);
-      return invalidToken ? { data: { user: null }, error: { message: 'invalido' } } : { data: { user: { id: 'auth-user' } }, error: null };
+      const error = getUserError ?? (invalidToken ? { code: 'bad_jwt', status: 401 } : null);
+      return { data: { user: error ? null : { id: 'auth-user' } }, error };
     } } } };
     if (name === '../services/auth-context.service') return {
       async getAuthContextBySupabaseAuthId(id) {
@@ -37,6 +38,7 @@ function harness({ memberships = [], invalidToken = false, token = 'Bearer valid
       },
     };
     if (name === '../utils/rbac.utils') return require('../utils/rbac.utils.ts');
+    if (name === '../utils/auth-errors') return require('../utils/auth-errors.ts');
     if (name === '../utils/audit.logger') return { async logAudit(entry) { audits.push(entry); if (auditError) throw auditError; } };
     throw new Error(`Import inesperado: ${name}`);
   } });
@@ -310,7 +312,7 @@ test('requireAuth consulta Auth y contexto MUNET en cada solicitud antes de avan
   assert.equal(h.req.auth.userId, 'user');
 });
 
-test('requireAuth conserva 401 para usuario ausente y 500 para fallo de lectura del contexto', async () => {
+test('requireAuth conserva 401 para usuario ausente y devuelve 503 ante fallo del contexto', async () => {
   const missing = harness({ authContextResult: null });
   await missing.middleware.requireAuth(missing.req, missing.res, () => { throw new Error('no debe avanzar'); });
   assert.equal(missing.res.statusCode, 401);
@@ -318,8 +320,22 @@ test('requireAuth conserva 401 para usuario ausente y 500 para fallo de lectura 
 
   const failed = harness({ authContextError: new Error('db fallo') });
   await failed.middleware.requireAuth(failed.req, failed.res, () => { throw new Error('no debe avanzar'); });
-  assert.equal(failed.res.statusCode, 500);
-  assert.match(failed.res.body.error, /No se pudo validar la sesion/);
+  assert.equal(failed.res.statusCode, 503);
+  assert.match(failed.res.body.error, /Intenta de nuevo/);
   assert.equal(failed.calls.length, 1);
   assert.deepEqual(failed.authContextCalls, ['auth-user']);
+});
+
+test('la autenticación protegida no invalida una sesión cuando Auth responde 429 o falla', async () => {
+  for (const [getUserError, expected] of [
+    [{ status: 429 }, 429],
+    [{ status: 503 }, 503],
+    [{ name: 'AuthRetryableFetchError', status: 0 }, 503],
+    [{ status: 401, message: 'Invalid API key' }, 503],
+  ]) {
+    const h = harness({ getUserError });
+    await h.run();
+    assert.equal(h.res.statusCode, expected);
+    assert.equal(h.nextCalls, 0);
+  }
 });

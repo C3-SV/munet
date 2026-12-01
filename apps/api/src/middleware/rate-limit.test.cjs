@@ -4,8 +4,8 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function harness() {
-  const module = { exports: {} }, env = {};
+function harness(env = {}) {
+  const module = { exports: {} };
   const code = ts.transpileModule(fs.readFileSync(__dirname + '/rate-limit.ts', 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
   }).outputText;
@@ -102,4 +102,33 @@ test('las rutas montan los limitadores despues de autenticar y solo en escritura
   }
   for (const [path, handlers] of [...posts, ...dm, ...admin]) if (path.startsWith('get ')) assert.ok(!handlers.some(h => /Limiter$/.test(h)));
   assert.match(fs.readFileSync(__dirname + '/../server.ts', 'utf8'), /app\.set\('trust proxy', 1\)/);
+});
+
+test('900/min admite 50, 100 y 200 altas e ingresos desde la misma IP', async () => {
+  for (const total of [50, 100, 200]) {
+    const { limiters } = harness({ AUTH_IP_LIMIT_PER_MINUTE: '900' });
+    const codes = Array.from({ length: total }, (_, index) => ({ code: `COD${index}` }));
+    for (const isWrite of [false, true, true]) {
+      await Promise.all(codes.map(async (account) => {
+        assert.equal((await attempt(limiters.authIpLimiter, account)).passed, true);
+        if (isWrite) assert.equal((await attempt(limiters.authParticipantLimiter, account)).passed, true);
+      }));
+    }
+    for (let used = total * 3; used < 900; used++) {
+      assert.equal((await attempt(limiters.authIpLimiter)).passed, true);
+    }
+    assert.equal((await attempt(limiters.authIpLimiter)).res.statusCode, 429);
+    for (let used = 2; used < 10; used++) {
+      assert.equal((await attempt(limiters.authParticipantLimiter, codes[0])).passed, true);
+    }
+    assert.equal((await attempt(limiters.authParticipantLimiter, codes[0])).res.statusCode, 429);
+  }
+});
+
+test('un cupo de autenticación inválido conserva 30/min', async () => {
+  for (const value of ['', '0', '-1', '30.5', '900x', '9999999999999999']) {
+    const { authIpLimiter } = harness({ AUTH_IP_LIMIT_PER_MINUTE: value }).limiters;
+    for (let used = 0; used < 30; used++) assert.equal((await attempt(authIpLimiter)).passed, true);
+    assert.equal((await attempt(authIpLimiter)).res.statusCode, 429);
+  }
 });

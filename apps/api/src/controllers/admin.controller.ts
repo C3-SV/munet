@@ -2,16 +2,23 @@ import { randomBytes } from 'node:crypto';
 import { Request, Response } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
 import { logAudit } from '../utils/audit.logger';
+import { authAvailabilityStatus, sendAuthUnavailable } from '../utils/auth-errors';
 import bcrypt from 'bcrypt';
 import { validateCatalogBody } from '../utils/admin.validation';
 import { generateInitialPassword } from '../utils/password.utils';
-import { isAdminRole, isMembershipRole, MEMBERSHIP_ROLES } from '../utils/rbac.utils';
+import { isAdminRole, isMembershipRole, isSuperAdminRole, MEMBERSHIP_ROLES } from '../utils/rbac.utils';
+import type { AuthMembership } from '../types/auth-context';
 import {
   assignDelegationCode,
   createParticipantAccount,
   findCodeUsedByAnotherPerson
 } from '../services/participant-account.service';
 import { searchParticipants } from '../services/participant-search.service';
+
+const isActiveTechnicalAdmin = (membership: AuthMembership | undefined, eventId: string) =>
+  membership?.eventId === eventId && membership.accountStatus === 'ACTIVE' && isSuperAdminRole(membership.role);
+
+const TECHNICAL_ROLE_REQUIRED = 'Solo un administrador técnico activo de este evento puede asignar ADMIN_TECH';
 
 // Helper para detectar si una propiedad viene explicitamente en el payload.
 const hasOwn = (payload: Record<string, unknown>, key: string) =>
@@ -53,6 +60,10 @@ export const createAccount = async (
 
     if (!isMembershipRole(role)) {
       return res.status(400).json({ error: `role debe ser uno de: ${MEMBERSHIP_ROLES.join(', ')}` });
+    }
+
+    if (role === 'ADMIN_TECH' && !isActiveTechnicalAdmin(req.auth?.currentMembership, event_id)) {
+      return res.status(403).json({ error: TECHNICAL_ROLE_REQUIRED });
     }
 
     if (body.alias !== undefined && body.alias !== null && (typeof body.alias !== 'string' || body.alias.trim().length > 60)) {
@@ -463,6 +474,13 @@ export const createMembership = async (
       });
     }
 
+    if (!isMembershipRole(role)) {
+      return res.status(400).json({ error: `role debe ser uno de: ${MEMBERSHIP_ROLES.join(', ')}` });
+    }
+    if (role === 'ADMIN_TECH' && !isActiveTechnicalAdmin(req.auth?.currentMembership, event_id)) {
+      return res.status(403).json({ error: TECHNICAL_ROLE_REQUIRED });
+    }
+
     // 2. validar que el evento exista
     const { data: event } = await supabaseAdmin
       .from('events')
@@ -760,7 +778,7 @@ export const getEventsByParticipantCode = async (
       });
     }
 
-    const { data, error } = await supabaseAdmin
+    const { data, error, status } = await supabaseAdmin
       .from('event_memberships')
       .select(`
         id,
@@ -785,7 +803,7 @@ export const getEventsByParticipantCode = async (
     if (error) {
       // No se expone el mensaje de la base en un endpoint publico (Q01-H2).
       console.error('events-by-code:', error.message);
-      return res.status(500).json({ error: 'No se pudo validar la cuenta' });
+      return sendAuthUnavailable(res, authAvailabilityStatus({ status }));
     }
 
     // Respuesta minima: solo lo que la activacion necesita para elegir evento.
@@ -805,7 +823,7 @@ export const getEventsByParticipantCode = async (
     return res.json({ events });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ error: 'Error interno' });
+    return sendAuthUnavailable(res);
   }
 };
 
@@ -1517,7 +1535,7 @@ export const resetParticipantPassword = async (
 
     const { data: membership, error: lookupError } = await supabaseAdmin
       .from('event_memberships')
-      .select('id, event_id, user_id, account_status, participant_code')
+      .select('id, event_id, user_id, account_status, participant_code, role')
       .eq('id', membershipId)
       .is('deleted_at', null)
       .maybeSingle();
@@ -1536,6 +1554,10 @@ export const resetParticipantPassword = async (
     const temporaryPassword = generateInitialPassword();
 
     if (membership.account_status === 'PENDING_ACTIVATION') {
+      if (isAdminRole(membership.role) && !isActiveTechnicalAdmin(req.auth?.currentMembership, membership.event_id)) {
+        return res.status(403).json({ error: 'Solo un administrador técnico del evento puede restablecer esta credencial inicial' });
+      }
+
       const initialPasswordHash = await bcrypt.hash(temporaryPassword, 10);
       const { error } = await supabaseAdmin
         .from('event_memberships')
@@ -1546,6 +1568,27 @@ export const resetParticipantPassword = async (
         return res.status(400).json({ error: error.message });
       }
     } else {
+      // La contraseña de Auth afecta a todas las membresías de la misma identidad.
+      const { data: scopes, count, error: scopeError } = await supabaseAdmin
+        .from('event_memberships')
+        .select('id, event_id, role', { count: 'exact' })
+        .eq('user_id', membership.user_id)
+        .is('deleted_at', null);
+
+      if (scopeError || !scopes || count !== scopes.length || !scopes.some(scope => scope.id === membership.id)) {
+        return res.status(500).json({ error: 'No se pudo verificar el alcance del restablecimiento' });
+      }
+
+      const requiresTechnicalAdmin = scopes.some(scope => scope.event_id !== membership.event_id || isAdminRole(scope.role));
+      if (
+        requiresTechnicalAdmin &&
+        (!isActiveTechnicalAdmin(req.auth?.currentMembership, membership.event_id) ||
+          scopes.some(scope => scope.event_id !== membership.event_id &&
+            !req.auth?.memberships.some(actor => isActiveTechnicalAdmin(actor, scope.event_id))))
+      ) {
+        return res.status(403).json({ error: 'El restablecimiento requiere un administrador técnico en todos los eventos de la cuenta' });
+      }
+
       const { data: user, error: userLookupError } = await supabaseAdmin
         .from('users')
         .select('supabase_auth_user_id')

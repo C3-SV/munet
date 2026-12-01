@@ -6,7 +6,11 @@ La búsqueda pública devuelve cuentas pendientes por código. La activación va
 
 El cliente conserva el token y la selección en `localStorage`. Cerrar sesión limpia el estado local. No se observó revocación remota en ese recorrido. El cliente común de solicitudes autenticadas también limpia la sesión y redirige a login ante un 401.
 
-`POST /auth/login` responde 401 `Credenciales invalidas` tanto si la contraseña no coincide como si el código no tiene membresía activa, para no revelar qué códigos existen (Q02-2, resuelto el 21 de noviembre de 2026). El motivo real solo queda en el registro de intentos (`MEMBERSHIP_NOT_FOUND` o `INVALID_CREDENTIALS`). Un fallo al consultar la membresía también responde 401. La UI muestra «Credenciales inválidas» y ofrece «¿Primera vez? Activa tu cuenta», que abre la activación con el código escrito; la consulta de cuentas pendientes solo se hace al pulsar "Continuar". Otros 400, el 409 y los fallos de red conservan su mensaje.
+`POST /auth/login` responde 401 `Credenciales invalidas` tanto si la contraseña no coincide como si el código no tiene membresía activa, para no revelar qué códigos existen (Q02-2, resuelto el 21 de noviembre de 2026). El motivo real solo queda en el registro de intentos (`MEMBERSHIP_NOT_FOUND` o `INVALID_CREDENTIALS`). La UI muestra «Credenciales inválidas» y ofrece «¿Primera vez? Activa tu cuenta», que abre la activación con el código escrito; la consulta de cuentas pendientes solo se hace al pulsar "Continuar". Otros 400, el 409 y los fallos de red conservan su mensaje.
+
+## Límites de acceso
+
+El acceso público comparte un límite por IP e instancia entre preactivación, activación e ingreso. `AUTH_IP_LIMIT_PER_MINUTE` acepta un entero positivo y su valor por defecto es 30 por minuto. Activación e ingreso conservan 10 solicitudes por minuto por IP y código. El ingreso bloquea un código tras cinco rechazos de credencial en 15 minutos. Los límites responden `429` y los fallos de infraestructura, `503`, sin sumar fallos de credencial ni invalidar la sesión local.
 
 ## Contexto de servidor
 
@@ -18,8 +22,6 @@ El canal privado de invalidación de reacciones valida al suscribirse el usuario
 
 ## Administración
 
-Las rutas administrativas con evento objetivo usan `requireEventAdmin`. Las dos rutas de colección de eventos usan `requireAdmin`, y el listado filtra solo eventos administrados. Consulta [roles y permisos](../01-producto/roles-y-permisos.md) y [ADR-005](../06-decisiones/ADR-005-autorizacion-administrativa-por-evento.md).
+Las rutas administrativas con evento objetivo usan `requireEventAdmin`. La creación de eventos exige `ADMIN_TECH`. El listado exige `requireAdmin` y filtra los eventos administrados. Consulta [roles y permisos](../01-producto/roles-y-permisos.md) y [ADR-005](../06-decisiones/ADR-005-autorizacion-administrativa-por-evento.md).
 
-## Límites funcionales
-
-No hay recuperación autónoma ni bloqueo por umbral de intentos. El panel ofrece restablecimiento de contraseña y suspensión por evento. El contexto se vuelve a leer al autenticar cada solicitud. La actualización de vistas abiertas y la revocación efectiva de suscripciones Realtime requieren verificación independiente.
+El panel ofrece restablecimiento asistido y suspensión por evento. Solo un `ADMIN_TECH` activo del evento puede otorgar ese rol o restablecer la credencial inicial de una cuenta administrativa. Para cambiar una contraseña global de una identidad administrativa o con varias membresías, el operador debe ser `ADMIN_TECH` activo en todos los eventos de sus membresías sin borrado lógico. Los administradores conservan el restablecimiento de cuentas operativas de su evento dentro de ese alcance. El contexto se vuelve a leer al autenticar cada solicitud. La actualización de vistas abiertas y la revocación efectiva de suscripciones Realtime requieren verificación independiente.

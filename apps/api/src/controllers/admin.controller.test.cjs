@@ -44,6 +44,7 @@ function harness(results, service = {}) {
     } };
     if (name === '../utils/password.utils') return require('../utils/password.utils.ts');
     if (name === '../utils/rbac.utils') return require('../utils/rbac.utils.ts');
+    if (name === '../utils/auth-errors') return require('../utils/auth-errors.ts');
     if (name === 'node:crypto') return require('node:crypto');
     if (name === 'bcrypt') return { hash: async () => 'hashed-password' };
     throw new Error(name);
@@ -552,10 +553,12 @@ test('events-by-code ya no devuelve el rol de las membresias pendientes', async 
 });
 
 test('events-by-code no filtra el mensaje de error de la base (Q01-H2)', async () => {
-  const h = harness([{ data: null, error: { message: 'detalle interno de la base' } }]);
-  await h.controller.getEventsByParticipantCode({ params: { participant_code: 'COD001' } }, h.res);
-  assert.equal(h.res.statusCode, 500);
-  assert.doesNotMatch(JSON.stringify(h.res.body), /detalle interno/);
+  for (const [status, expected] of [[429, 429], [500, 503]]) {
+    const h = harness([{ data: null, status, error: { message: 'detalle interno de la base' } }]);
+    await h.controller.getEventsByParticipantCode({ params: { participant_code: 'COD001' } }, h.res);
+    assert.equal(h.res.statusCode, expected);
+    assert.doesNotMatch(JSON.stringify(h.res.body), /detalle interno/);
+  }
 });
 
 test('restablecer contraseña marca la respuesta como no cacheable en cada rama (Q02-8)', async () => {
@@ -563,7 +566,7 @@ test('restablecer contraseña marca la respuesta como no cacheable en cada rama 
   const activeRow = { ...pendingRow, account_status: 'ACTIVE' };
   for (const results of [
     [{ data: pendingRow }, { data: null }],
-    [{ data: activeRow }, { data: { supabase_auth_user_id: 'auth1' } }],
+    [{ data: activeRow }, { data: [activeRow], count: 1 }, { data: { supabase_auth_user_id: 'auth1' } }],
     [{ data: { ...pendingRow, account_status: 'SUSPENDED' } }],
     [{ data: null }],
   ]) {
@@ -605,4 +608,76 @@ test('reactivar quita el baneo del usuario en Auth', async () => {
   await h.controller.reactivateParticipant({ params: { membershipId: 'm1' }, body: { reason: 'motivo' } }, h.res);
   assert.equal(h.res.statusCode, 200);
   assert.deepEqual(JSON.parse(JSON.stringify(h.authUpdates)), [{ id: 'auth1', attrs: { ban_duration: 'none' } }]);
+});
+
+const eventTech = (eventId = 'event') => ({ id: `tech-${eventId}`, eventId, role: 'ADMIN_TECH', accountStatus: 'ACTIVE' });
+const eventAdmin = { id: 'admin', eventId: 'event', role: 'ADMIN_MUN', accountStatus: 'ACTIVE' };
+
+test('solo el técnico activo del evento puede dar alta o vincular un ADMIN_TECH', async () => {
+  const body = { ...accountBody(), user_id: 'u1', role: 'ADMIN_TECH' };
+  for (const currentMembership of [eventAdmin, eventTech('otro'), { ...eventTech(), accountStatus: 'SUSPENDED' }]) {
+    for (const endpoint of ['createAccount', 'createMembership']) {
+      const h = harness([]);
+      await h.controller[endpoint]({ body, auth: { currentMembership } }, h.res);
+      assert.equal(h.res.statusCode, 403, endpoint);
+      assert.equal(h.calls.length + h.serviceCalls.length + h.audits.length, 0);
+    }
+  }
+
+  const actor = { currentMembership: eventTech() };
+  const account = harness([], {
+    createParticipantAccount: async input => ({
+      ok: true, user: { id: 'u1' }, membership: { id: 'm1', role: input.role },
+      profile: {}, initialPassword: 'temporal',
+    }),
+  });
+  await account.controller.createAccount({ body, auth: actor }, account.res);
+  assert.equal(account.res.statusCode, 200);
+  assert.equal(account.serviceCalls[0].args[0].role, 'ADMIN_TECH');
+
+  const link = harness([{ data: { id: 'event' } }, { data: { id: 'u1' } }, { data: null }, { data: { id: 'm1' } }], {
+    assignDelegationCode: async () => ({ code: '#001' }), findCodeUsedByAnotherPerson: freeElsewhere,
+  });
+  await link.controller.createMembership({ body, auth: actor }, link.res);
+  assert.equal(link.res.statusCode, 200);
+  assert.equal(link.calls[3].steps.find(step => step[0] === 'insert')[1].role, 'ADMIN_TECH');
+});
+
+test('restablecer una contraseña de Auth exige alcance sobre toda la identidad', async () => {
+  const ordinary = { id: 'm1', event_id: 'event', user_id: 'u1', account_status: 'ACTIVE', participant_code: 'C1', role: 'MODERATOR' };
+  const scenarios = [
+    { actor: eventAdmin, scopes: [ordinary], expected: 200 },
+    { actor: eventAdmin, scopes: [{ ...ordinary, role: 'ADMIN_TECH' }], expected: 403 },
+    { actor: eventAdmin, scopes: [{ ...ordinary, role: 'ADMIN_MUN' }], expected: 403 },
+    { actor: eventAdmin, scopes: [ordinary, { event_id: 'otro', role: 'PARTICIPANT' }], expected: 403 },
+    { actor: eventTech(), scopes: [ordinary, { event_id: 'otro', role: 'ADMIN_MUN' }], expected: 403 },
+    { actor: eventTech(), other: eventTech('otro'), scopes: [ordinary, { event_id: 'otro', role: 'ADMIN_MUN' }], expected: 200 },
+    { actor: eventTech(), scopes: [{ ...ordinary, role: 'ADMIN_TECH' }], expected: 200 },
+    { actor: eventAdmin, scopes: null, expected: 500 },
+    { actor: eventTech(), scopes: [ordinary], count: 2, expected: 500 },
+  ];
+  for (const { actor, other, scopes, count, expected } of scenarios) {
+    const target = scopes?.[0] ?? ordinary;
+    const h = harness([
+      { data: target },
+      { data: scopes, count: count ?? scopes?.length, error: scopes ? null : { message: 'offline' } },
+      { data: { supabase_auth_user_id: 'auth1' } },
+    ]);
+    await h.controller.resetParticipantPassword({
+      params: { membershipId: 'm1' }, auth: { currentMembership: actor, memberships: other ? [actor, other] : [actor] },
+    }, h.res);
+    assert.equal(h.res.statusCode, expected);
+    assert.equal(h.authUpdates.length, expected === 200 ? 1 : 0);
+    assert.equal(h.audits.length, expected === 200 ? 1 : 0);
+    assert.ok(h.calls[1].steps.some(step => step[0] === 'eq' && step[1] === 'user_id' && step[2] === 'u1'));
+    assert.ok(h.calls[1].steps.some(step => step[0] === 'is' && step[1] === 'deleted_at' && step[2] === null));
+  }
+});
+
+test('ADMIN_MUN no puede regenerar la credencial inicial de otra cuenta administrativa', async () => {
+  const h = harness([{ data: { id: 'm1', user_id: 'u1', event_id: 'event', role: 'ADMIN_TECH', account_status: 'PENDING_ACTIVATION' } }, {}]);
+  await h.controller.resetParticipantPassword({ params: { membershipId: 'm1' }, auth: { currentMembership: eventAdmin } }, h.res);
+  assert.equal(h.res.statusCode, 403);
+  assert.equal(h.calls.length, 1);
+  assert.equal(h.audits.length + h.authUpdates.length, 0);
 });

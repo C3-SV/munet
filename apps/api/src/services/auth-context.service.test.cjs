@@ -95,3 +95,12 @@ test('la RPC auth usa JOIN left para conservar usuarios sin membresías y queda 
   assert.match(sql, /revoke all on function public\.get_auth_context_by_supabase_auth_user_id\(uuid\) from public, anon, authenticated/i);
   assert.match(sql, /grant execute on function public\.get_auth_context_by_supabase_auth_user_id\(uuid\) to service_role/i);
 });
+
+test('el fallback distingue usuario ausente de fallo de base', async () => {
+  const rpcResult = { data: null, error: { code: 'PGRST202' } };
+  const missing = setup({ rpcResult, legacy: { user: { data: null, error: null } } });
+  assert.equal(await missing.service.getAuthContextBySupabaseAuthId('auth1'), null);
+  assert.ok(hasStep(missing.calls[0].steps, 'maybeSingle'));
+  const unavailable = setup({ rpcResult, legacy: { user: { data: null, error: { message: 'offline' } } } });
+  await assert.rejects(unavailable.service.getAuthContextBySupabaseAuthId('auth1'), /offline/);
+});

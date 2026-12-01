@@ -59,11 +59,9 @@ export const getUserBySupabaseAuthId = async (supabaseAuthUserId: string) => {
     .from('users')
     .select('id, supabase_auth_user_id, email')
     .eq('supabase_auth_user_id', supabaseAuthUserId)
-    .single();
+    .maybeSingle();
 
-  if (error || !user) {
-    return null;
-  }
+  if (error) throw new Error(error.message);
 
   return user;
 };
