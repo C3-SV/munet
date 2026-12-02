@@ -33,7 +33,7 @@ export const listEventWalls = async (req: Request, res: Response) => {
       return res.status(404).json({ error: 'Evento no encontrado' });
     }
 
-    const walls = await loadWallsByEvent(eventId);
+    const walls = await loadWallsByEvent(eventId, { cached: true });
     // mapWallForMembership aplica canAccess/canPublish por rol+comité.
     // Solo se devuelven los muros accesibles: un delegado no ve los comités ajenos; un admin ve todos.
     const wallViews = walls

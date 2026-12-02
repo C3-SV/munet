@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { invalidateAuthUser } from '../services/auth-token-cache.service';
 import { Request, Response } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
 import { logAudit } from '../utils/audit.logger';
@@ -1446,6 +1447,8 @@ const setAuthAccessForUser = async (userId: string, blocked: boolean) => {
       ban_duration: blocked ? '876000h' : 'none',
     });
     if (error) throw error;
+    // Al bloquear, el usuario deja de servirse desde la caché de validación de sesión.
+    if (blocked) invalidateAuthUser(user.supabase_auth_user_id);
   } catch (error) {
     console.error('No se pudo actualizar el acceso en Auth:', error);
   }

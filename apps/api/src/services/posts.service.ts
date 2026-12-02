@@ -193,20 +193,19 @@ const attachPollDataToPosts = async (params: {
 
   const pollIds = polls.map((poll) => poll.id);
 
-  const { data: optionsData, error: optionsError } = await supabaseAdmin
-    .from('poll_options')
-    .select('id, poll_id, option_text, sort_order')
-    .in('poll_id', pollIds)
-    .order('sort_order', { ascending: true });
+  // Opciones y votos son independientes entre sí: se piden a la vez.
+  const [{ data: optionsData, error: optionsError }, { data: votesData, error: votesError }] = await Promise.all([
+    supabaseAdmin
+      .from('poll_options')
+      .select('id, poll_id, option_text, sort_order')
+      .in('poll_id', pollIds)
+      .order('sort_order', { ascending: true }),
+    supabaseAdmin.from('poll_votes').select('id, poll_id, option_id, voter_membership_id').in('poll_id', pollIds),
+  ]);
 
   if (optionsError) {
     throw new Error(optionsError.message);
   }
-
-  const { data: votesData, error: votesError } = await supabaseAdmin
-    .from('poll_votes')
-    .select('id, poll_id, option_id, voter_membership_id')
-    .in('poll_id', pollIds);
 
   if (votesError) {
     throw new Error(votesError.message);
@@ -422,7 +421,7 @@ export const getPostsByWall = async (params: {
   const muro = params.muro ?? 'general';
   const limit = params.limit ?? DEFAULT_FEED_LIMIT;
 
-  const walls = await loadWallsByEvent(params.eventId);
+  const walls = await loadWallsByEvent(params.eventId, { cached: true });
   const matchedWall = findWallBySlug(walls, muro);
 
   if (!matchedWall) {
@@ -465,28 +464,34 @@ export const getPostsByWall = async (params: {
 
   const normalizedPosts = sourcePosts.map((post) => normalizePost(post, params.membership));
 
-  const postsWithPolls = await attachPollDataToPosts({
-    posts: normalizedPosts,
-    sourcePosts,
-    eventId: params.eventId,
-    membership: params.membership,
-  });
-
-  const postsWithCounts = await attachCommentCounts({ posts: postsWithPolls, eventId: params.eventId });
-  // Las reacciones solo existen en los canales; en avisos no se consultan.
-  const postsWithReactions =
-    wallView.kind === 'announcements'
-      ? postsWithCounts
-      : await attachReactions({
-          posts: postsWithCounts,
+  // Dos ramas en paralelo (no más, para no multiplicar la concurrencia sobre la base):
+  // A) encuestas y conteo de comentarios; B) reacciones y adjuntos. Los campos no se solapan.
+  const [withPollsAndCounts, withReactionsAndAttachments] = await Promise.all([
+    attachPollDataToPosts({
+      posts: normalizedPosts,
+      sourcePosts,
+      eventId: params.eventId,
+      membership: params.membership,
+    }).then((postsWithPolls) => attachCommentCounts({ posts: postsWithPolls, eventId: params.eventId })),
+    // Las reacciones solo existen en los canales; en avisos no se consultan.
+    (wallView.kind === 'announcements'
+      ? Promise.resolve(normalizedPosts)
+      : attachReactions({
+          posts: normalizedPosts,
           eventId: params.eventId,
           membershipId: params.membership.id,
-        });
-  const postsWithAttachments = await attachAttachmentsToPosts({
-    posts: postsWithReactions,
-    eventId: params.eventId,
-    membershipId: params.membership.id,
-  });
+        })
+    ).then((postsWithReactions) =>
+      attachAttachmentsToPosts({
+        posts: postsWithReactions,
+        eventId: params.eventId,
+        membershipId: params.membership.id,
+      })
+    ),
+  ]);
+
+  const extrasById = new Map(withReactionsAndAttachments.map((post) => [post.id, post]));
+  const postsWithAttachments = withPollsAndCounts.map((post) => ({ ...extrasById.get(post.id), ...post }));
 
   return {
     status: 200,

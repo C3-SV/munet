@@ -28,8 +28,31 @@ const firstItem = <T>(value: T | T[] | null | undefined): T | null => {
   return value ?? null;
 };
 
-// Carga muros activos/no eliminados de un evento.
-export const loadWallsByEvent = async (eventId: string) => {
+const WALLS_CACHE_TTL_MS = 15000;
+const wallsCache = new Map<string, { expiresAt: number; promise: Promise<WallRecord[]> }>();
+
+export const clearWallsCache = () => wallsCache.clear();
+
+// Carga muros activos/no eliminados de un evento. Con `cached: true` (solo rutas de lectura)
+// reutiliza ~15 s el resultado de esta instancia; escrituras y autorizaciones leen en fresco.
+// El acceso por membresía se calcula siempre aparte (mapWallForMembership): no se cachea.
+export const loadWallsByEvent = (eventId: string, options: { cached?: boolean } = {}): Promise<WallRecord[]> => {
+  if (!options.cached) return queryWallsByEvent(eventId);
+
+  const hit = wallsCache.get(eventId);
+  if (hit && hit.expiresAt > Date.now()) return hit.promise;
+
+  const promise = queryWallsByEvent(eventId);
+  const entry = { expiresAt: Date.now() + WALLS_CACHE_TTL_MS, promise };
+  wallsCache.set(eventId, entry);
+  // Un error no se queda guardado: la siguiente lectura reintenta.
+  promise.catch(() => {
+    if (wallsCache.get(eventId) === entry) wallsCache.delete(eventId);
+  });
+  return promise;
+};
+
+const queryWallsByEvent = async (eventId: string): Promise<WallRecord[]> => {
   const { data: walls, error } = await supabaseAdmin
     .from('walls')
     .select(
@@ -55,7 +78,7 @@ export const loadWallsByEvent = async (eventId: string) => {
     throw new Error(error.message);
   }
 
-  return ((walls ?? []) as WallRecord[]).filter((wall) => {
+  return ((walls ?? []) as unknown as WallRecord[]).filter((wall) => {
     if (wall.committee_id === null) {
       return true;
     }

@@ -202,7 +202,7 @@ export const listReactionsForPosts = async (params: {
     throw new Error(error.message);
   }
 
-  const walls = await loadWallsByEvent(params.eventId);
+  const walls = await loadWallsByEvent(params.eventId, { cached: true });
   const accessibleWalls = new Set(
     walls.filter((wall) => mapWallForMembership(wall, params.membership).canAccess).map((wall) => wall.id)
   );

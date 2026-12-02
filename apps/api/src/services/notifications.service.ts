@@ -21,7 +21,7 @@ const excerpt = (text: string | null | undefined) => {
 
 // Muro de avisos del evento al que la membresía tiene acceso (si existe).
 const findAnnouncementsWall = async (eventId: string, membership: AuthMembership) => {
-  const walls = await loadWallsByEvent(eventId);
+  const walls = await loadWallsByEvent(eventId, { cached: true });
 
   for (const wall of walls) {
     const view = mapWallForMembership(wall, membership);
