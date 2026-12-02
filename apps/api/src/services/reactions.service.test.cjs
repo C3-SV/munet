@@ -22,9 +22,14 @@ const GENERAL = { id: 'w-general', event_id: EVENT, name: 'Muro General', wall_t
 const AVISOS = { id: 'w-avisos', event_id: EVENT, name: 'Anuncios', wall_type: 'ANNOUNCEMENTS', committee_id: null, deleted_at: null, committees: null };
 const COMITE = { id: 'w-ag', event_id: EVENT, name: 'Muro Comite 1', wall_type: 'COMMITTEE', committee_id: 'ag', deleted_at: null, committees: { name: 'AG', code: 'AG', deleted_at: null } };
 
-function setup({ walls = [GENERAL, AVISOS, COMITE], post = { id: POST, event_id: EVENT, wall_id: 'w-general', status: 'VISIBLE' }, posts = [], reactions = [], reactionsError = null } = {}) {
+function setup({ walls = [GENERAL, AVISOS, COMITE], post = { id: POST, event_id: EVENT, wall_id: 'w-general', status: 'VISIBLE' }, posts = [], reactions = [], reactionsError = null, summaries = null, rpcError = null } = {}) {
   const calls = [];
+  const rpcCalls = [];
   const supabaseAdmin = {
+    async rpc(name, params) {
+      rpcCalls.push({ name, params });
+      return { data: summaries, error: rpcError ?? (summaries === null ? { code: 'PGRST202' } : null) };
+    },
     from(table) {
       const ops = [];
       calls.push({ table, ops });
@@ -50,7 +55,7 @@ function setup({ walls = [GENERAL, AVISOS, COMITE], post = { id: POST, event_id:
   const wallsService = load(__dirname + '/walls.service.ts', { '../lib/supabase': { supabaseAdmin }, '../utils/rbac.utils': rbac, '../utils/walls.utils': wallsUtils });
   const reactionsUtils = load(__dirname + '/../utils/reactions.utils.ts', {});
   const service = load(__dirname + '/reactions.service.ts', { '../lib/supabase': { supabaseAdmin }, '../utils/reactions.utils': reactionsUtils, './walls.service': wallsService });
-  return { service, calls };
+  return { service, calls, rpcCalls };
 }
 
 const me = (role = 'PARTICIPANT', committeeId = null) => ({ id: 'yo', userId: 'u', eventId: EVENT, role, committeeId, accountStatus: 'ACTIVE' });
@@ -139,15 +144,19 @@ test('retirar: también respeta avisos y permisos', async () => {
 });
 
 test('consulta por lote: solo devuelve publicaciones de muros accesibles', async () => {
-  const { service } = setup({
+  const { service, calls, rpcCalls } = setup({
     posts: [{ id: POST, wall_id: 'w-general' }, { id: POST_2, wall_id: 'w-ag' }],
-    reactions: [{ post_id: POST, membership_id: 'a', reaction: 'CLAP' }, { post_id: POST_2, membership_id: 'a', reaction: 'LIKE' }],
+    summaries: [{ post_id: POST, like_count: 0, love_count: 0, laugh_count: 0, clap_count: 1, my_reaction: null }],
   });
   const result = await service.listReactionsForPosts({ postIds: [POST, POST_2], eventId: EVENT, membership: me('PARTICIPANT', 'otro') });
 
   assert.equal(result.status, 200);
   assert.deepEqual(Object.keys(result.body.reactions), [POST]);
   assert.equal(result.body.reactions[POST].counts.CLAP, 1);
+  assert.deepEqual(plain(rpcCalls), [{ name: 'get_post_reaction_summaries', params: {
+    p_event_id: EVENT, p_membership_id: 'yo', p_post_ids: [POST],
+  } }]);
+  assert.equal(calls.some((call) => call.table === 'post_reactions'), false);
 });
 
 test('consulta por lote: valida los identificadores y el tamaño', async () => {
@@ -171,4 +180,27 @@ test('feed: añade reactions a cada publicación y, si falla la lectura, deja lo
   assert.deepEqual(plain(fallback.reactions), { counts: { LIKE: 0, LOVE: 0, LAUGH: 0, CLAP: 0 }, mine: null });
 
   assert.deepEqual(await ok.service.attachReactions({ posts: [], eventId: EVENT, membershipId: 'yo' }), []);
+  assert.equal(ok.rpcCalls.length, 1);
+  assert.equal(ok.calls[0].table, 'post_reactions');
+});
+
+test('feed: usa los conteos de Postgres y conserva el resumen vacío para publicaciones sin reacciones', async () => {
+  const { service, calls } = setup({ summaries: [
+    { post_id: POST, like_count: 1_003, love_count: 3, laugh_count: 2, clap_count: 4, my_reaction: 'LOVE' },
+  ] });
+  const result = await service.attachReactions({ posts: [{ id: POST }, { id: POST_2 }], eventId: EVENT, membershipId: 'yo' });
+
+  assert.deepEqual(plain(result.map((post) => post.reactions)), [
+    { counts: { LIKE: 1_003, LOVE: 3, LAUGH: 2, CLAP: 4 }, mine: 'LOVE' },
+    { counts: { LIKE: 0, LOVE: 0, LAUGH: 0, CLAP: 0 }, mine: null },
+  ]);
+  assert.deepEqual(calls, []);
+});
+
+test('feed: un error de la RPC distinto de PGRST202 deja el resumen en cero sin leer filas', async () => {
+  const { service, calls } = setup({ rpcError: { code: '42501', message: 'permission denied' } });
+  const [post] = await service.attachReactions({ posts: [{ id: POST }], eventId: EVENT, membershipId: 'yo' });
+
+  assert.deepEqual(plain(post.reactions), { counts: { LIKE: 0, LOVE: 0, LAUGH: 0, CLAP: 0 }, mine: null });
+  assert.deepEqual(calls, []);
 });

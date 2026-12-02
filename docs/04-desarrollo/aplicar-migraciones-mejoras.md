@@ -76,6 +76,10 @@ select indexname from pg_indexes where schemaname = 'public' and tablename = 'at
 
 Cada archivo trae al final sus líneas de reversión comentadas. La 004 y la 009 pierden las marcas de lectura o de edición; la 007 solo se puede deshacer si ninguna publicación tiene más de un adjunto.
 
+## Despliegue de la migración 013
+
+Tras confirmar que existe `post_reactions` (006), aplicar [la 013](../../supabase/migrations/013_resumen_reacciones.sql) y verificar sus permisos con la consulta del archivo. Luego desplegar la API. Al probar el feed y `GET /posts/reactions`, comprobar los conteos y la reacción propia con dos membresías. La API usa temporalmente la lectura anterior cuando PostgREST devuelve `PGRST202`; revertir al despliegue anterior de la API también es compatible con la 013 aplicada. Para retirar la función, seguir la reversión del archivo.
+
 ## Comprobación hecha
 
 Las cinco migraciones se ejecutaron dos veces seguidas en un Postgres de prueba (esquema mínimo más las migraciones 001 y 003): sin errores, sin efectos al repetirlas y con el comportamiento esperado (tres adjuntos en un post, tope de 30 MB, una reacción por persona y publicación, rechazo de reacciones desconocidas). No se ejecutaron contra la base real.

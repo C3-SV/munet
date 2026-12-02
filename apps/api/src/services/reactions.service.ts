@@ -11,16 +11,22 @@ import { loadWallsByEvent, mapWallForMembership } from './walls.service';
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_REACTION_LOOKUP = 100;
 
-// Lee las reacciones de varias publicaciones con una sola consulta y las agrupa.
-export const loadReactionSummaries = async (params: {
+type ReactionSummaryLookup = {
   postIds: string[];
   eventId: string;
   membershipId: string;
-}): Promise<Map<string, ReactionSummary>> => {
-  if (params.postIds.length === 0) {
-    return new Map();
-  }
+};
 
+type ReactionSummaryRow = {
+  post_id: string;
+  like_count: number;
+  love_count: number;
+  laugh_count: number;
+  clap_count: number;
+  my_reaction: string | null;
+};
+
+const loadLegacyReactionSummaries = async (params: ReactionSummaryLookup) => {
   const { data, error } = await supabaseAdmin
     .from('post_reactions')
     .select('post_id, membership_id, reaction')
@@ -34,6 +40,39 @@ export const loadReactionSummaries = async (params: {
   }
 
   return summarizeReactions(params.postIds, data ?? [], params.membershipId);
+};
+
+// Los llamadores autorizan las publicaciones. Postgres agrupa sus reacciones antes de devolverlas.
+export const loadReactionSummaries = async (params: ReactionSummaryLookup): Promise<Map<string, ReactionSummary>> => {
+  if (params.postIds.length === 0) {
+    return new Map();
+  }
+
+  const { data, error } = await supabaseAdmin.rpc('get_post_reaction_summaries', {
+    p_event_id: params.eventId,
+    p_membership_id: params.membershipId,
+    p_post_ids: params.postIds,
+  });
+
+  if (error?.code === 'PGRST202') {
+    return loadLegacyReactionSummaries(params);
+  }
+
+  const summaries = new Map(params.postIds.map((id) => [id, emptyReactionSummary()]));
+  if (error) {
+    console.error('No se pudieron resumir las reacciones:', error.message);
+    return summaries;
+  }
+
+  for (const row of (data ?? []) as ReactionSummaryRow[]) {
+    const summary = summaries.get(row.post_id);
+    if (!summary) continue;
+
+    summary.counts = { LIKE: row.like_count, LOVE: row.love_count, LAUGH: row.laugh_count, CLAP: row.clap_count };
+    summary.mine = isReactionType(row.my_reaction) ? row.my_reaction : null;
+  }
+
+  return summaries;
 };
 
 // Añade `reactions` a cada publicación del feed.
