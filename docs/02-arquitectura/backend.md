@@ -4,6 +4,8 @@
 
 `apps/api` usa Express 5, TypeScript, Supabase JS, `bcrypt` y `dotenv`. `src/server.ts` configura CORS, JSON y routers bajo `/auth`, `/events`, `/posts`, `/profiles`, `/dm` y `/admin`.
 
+La API permite que el navegador reutilice durante 600 segundos la respuesta previa (OPTIONS) de CORS para el origen configurado en WEB_APP_URL. Las peticiones posteriores pasan por los controles de la ruta.
+
 ## Organización
 
 - `routes/`: método y middleware base.

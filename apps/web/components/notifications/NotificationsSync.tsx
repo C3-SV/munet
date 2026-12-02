@@ -10,7 +10,7 @@ import { useAuthStore } from "../../stores/auth.store";
 import { useNotificationsStore } from "../../stores/notifications.store";
 
 // Cada cuánto se recalculan los pendientes aunque no llegue ningún evento en tiempo real.
-const POLL_INTERVAL_MS = 60_000;
+const POLL_INTERVAL_MS = 180_000;
 // Agrupa ráfagas de eventos en una sola consulta.
 const REFRESH_DEBOUNCE_MS = 700;
 

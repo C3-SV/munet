@@ -29,6 +29,10 @@ app.use((req, res, next) => {
     res.header('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-event-id');
     
     if (req.method === 'OPTIONS') {
+        res.vary('Origin');
+        if (req.get('Origin') === allowedOrigin) {
+            res.header('Access-Control-Max-Age', '600');
+        }
         return res.sendStatus(204);
     }
     

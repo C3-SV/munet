@@ -215,8 +215,8 @@ const Feed = () => {
             }
         };
         const refresh = createDebouncedRefresh(refreshReactions, 200, REFRESH_JITTER_MS);
-        const fallbackIntervalMs = 30000;
-        const realtimeReconcileIntervalMs = 120000;
+        const fallbackIntervalMs = 30_000;
+        const realtimeReconcileIntervalMs = 300_000;
         let fallbackTimer: number | null = null;
         let reconcileTimer: number | null = null;
         let realtimeReady = false;
@@ -336,7 +336,11 @@ const Feed = () => {
                 }
             }
         };
-        const refresh = createDebouncedRefresh(refreshPosts, 200, REFRESH_JITTER_MS);
+        const isAnnouncementsWall = activeWall.kind === "announcements";
+        const groupWindowMs = isAnnouncementsWall ? 200 : 1_500;
+        const refresh = createDebouncedRefresh(refreshPosts, groupWindowMs, REFRESH_JITTER_MS, {
+            restartPendingTimer: isAnnouncementsWall,
+        });
 
         // Un filtro por encuesta: evita reconsultar por votos de otros eventos o muros.
         pollIds.forEach((pollId) => {
@@ -391,7 +395,7 @@ const Feed = () => {
             refresh.cancel();
             void realtimeClient.removeChannel(channel);
         };
-    }, [activeWall?.id, eventId, isForbidden, muroParam, pollIdsKey, token]);
+    }, [activeWall?.id, activeWall?.kind, eventId, isForbidden, muroParam, pollIdsKey, token]);
 
     useEffect(() => {
         // Carga catalogo de comites del evento para filtro del muro general.
