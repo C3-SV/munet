@@ -259,22 +259,21 @@ export const searchDmParticipants = async (params: {
 }) => {
   const normalizedQuery = normalize(params.query);
 
-  const { data, error } = await supabaseAdmin
-    .from('event_memberships')
-    .select(DM_MEMBERSHIP_SELECT)
-    .eq('event_id', params.eventId)
-    .eq('account_status', 'ACTIVE')
-    .is('deleted_at', null)
-    .neq('id', params.membership.id)
-    .limit(80);
-
-  if (error) {
-    throw new Error(error.message);
-  }
-
-  const participants = ((data ?? []) as DmMembershipRecord[])
-    .map(mapDmParticipant)
-    .filter((participant) => {
+  const participants: ReturnType<typeof mapDmParticipant>[] = [];
+  const batchSize = 500;
+  for (let from = 0; participants.length < 20; from += batchSize) {
+    const { data, error } = await supabaseAdmin
+      .from('event_memberships')
+      .select(DM_MEMBERSHIP_SELECT)
+      .eq('event_id', params.eventId)
+      .eq('account_status', 'ACTIVE')
+      .is('deleted_at', null)
+      .neq('id', params.membership.id)
+      .order('id', { ascending: true })
+      .range(from, from + batchSize - 1);
+    if (error) throw new Error(error.message);
+    const rows = (data ?? []) as DmMembershipRecord[];
+    participants.push(...rows.map(mapDmParticipant).filter((participant) => {
       if (!normalizedQuery) {
         return true;
       }
@@ -285,8 +284,9 @@ export const searchDmParticipants = async (params: {
       // Índice simple en memoria para búsqueda flexible sin query compleja.
 
       return searchable.includes(normalizedQuery);
-    })
-    .slice(0, 20);
+    }).slice(0, 20 - participants.length));
+    if (rows.length < batchSize) break;
+  }
 
   return {
     status: 200,
