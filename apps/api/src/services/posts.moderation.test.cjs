@@ -103,9 +103,9 @@ const WALLS = {
   mapWallForMembership: () => ({ canAccess: true, kind: 'general', canPublish: true }),
 };
 
-function loadPostsService(dataByTable, log) {
+function loadPostsService(dataByTable, log, rpc) {
   return load(__dirname + '/posts.service.ts', {
-    '../lib/supabase': { supabaseAdmin: simpleDb(dataByTable, log) },
+    '../lib/supabase': { supabaseAdmin: { ...simpleDb(dataByTable, log), rpc } },
     '../types/posts.types': load(__dirname + '/../types/posts.types.ts', {}),
     '../utils/audit.logger': { logAudit() { assert.fail(); } },
     '../utils/posts.utils': load(__dirname + '/../utils/posts.utils.ts', { './walls.utils': { buildWallSlug: () => 'general' }, './avatar.utils': load(__dirname + '/../utils/avatar.utils.ts', {}) }),
@@ -116,6 +116,45 @@ function loadPostsService(dataByTable, log) {
     './walls.service': WALLS,
   });
 }
+
+const POLL_FEED = {
+  posts: [{ id: 'p', post_type: 'POLL', content: 'Encuesta', status: 'VISIBLE', created_at: '2026-11-18' }],
+  polls: [{ id: 'poll', post_id: 'p', author_membership_id: 'author', status: 'OPEN' }],
+  poll_options: [{ id: 'o1', poll_id: 'poll', option_text: 'Sí' }, { id: 'o2', poll_id: 'poll', option_text: 'No' }],
+};
+
+test('feed construye la encuesta con los totales de Postgres y la selección propia sin leer votos individuales', async () => {
+  const log = [];
+  const calls = [];
+  const service = loadPostsService(POLL_FEED, log, async (name, args) => {
+    calls.push(JSON.parse(JSON.stringify({ name, args })));
+    return { data: [{ poll_id: 'poll', total_votes: 1_500, votes_by_option: { o1: 1_125, o2: 375 }, selected_option_id: 'o2' }] };
+  });
+  const result = await service.getPostsByWall({ eventId: 'event', membership: { id: 'voter' } });
+  const { totalVotes, options } = result.body.posts[0].poll;
+  assert.equal(totalVotes, 1_500);
+  assert.deepEqual(JSON.parse(JSON.stringify(options)), [
+    { id: 'o1', text: 'Sí', votes: 1_125, percentage: 75, isSelectedByMe: false },
+    { id: 'o2', text: 'No', votes: 375, percentage: 25, isSelectedByMe: true },
+  ]);
+  assert.deepEqual(calls, [{ name: 'get_poll_vote_summaries', args: {
+    p_event_id: 'event', p_membership_id: 'voter', p_poll_ids: ['poll'],
+  } }]);
+  assert.equal(log.some(({ table }) => table === 'poll_votes'), false);
+});
+
+test('feed conserva la lectura anterior si PostgREST aún no reconoce el resumen de votos', async () => {
+  const log = [];
+  const service = loadPostsService({ ...POLL_FEED, poll_votes: [
+    { poll_id: 'poll', option_id: 'o2', voter_membership_id: 'voter' },
+  ] }, log, async () => ({ data: null, error: { code: 'PGRST202' } }));
+
+  const result = await service.getPostsByWall({ eventId: 'event', membership: { id: 'voter' } });
+  assert.equal(result.body.posts[0].poll.totalVotes, 1);
+  assert.equal(result.body.posts[0].poll.options[0].votes, 0);
+  assert.equal(result.body.posts[0].poll.options[1].isSelectedByMe, true);
+  assert.equal(log.filter(({ table }) => table === 'poll_votes').length, 1);
+});
 
 function loadCommentsService(dataByTable, log) {
   return load(__dirname + '/comments.service.ts', {

@@ -80,6 +80,10 @@ Cada archivo trae al final sus líneas de reversión comentadas. La 004 y la 009
 
 Tras confirmar que existe `post_reactions` (006), aplicar [la 013](../../supabase/migrations/013_resumen_reacciones.sql) y verificar sus permisos con la consulta del archivo. Luego desplegar la API. Al probar el feed y `GET /posts/reactions`, comprobar los conteos y la reacción propia con dos membresías. La API usa temporalmente la lectura anterior cuando PostgREST devuelve `PGRST202`; revertir al despliegue anterior de la API también es compatible con la 013 aplicada. Para retirar la función, seguir la reversión del archivo.
 
+## Despliegue de la migración 014
+
+Aplicar [la 014](../../supabase/migrations/014_resumen_votos_encuestas.sql) y verificar sus permisos antes de desplegar su cambio en la API. Comprobar los totales, porcentajes y selección propia después de votar o cambiar un voto. Si PostgREST devuelve `PGRST202`, la API usa temporalmente la lectura anterior. La API anterior funciona con 014 aplicada.
+
 ## Comprobación hecha
 
 Las cinco migraciones se ejecutaron dos veces seguidas en un Postgres de prueba (esquema mínimo más las migraciones 001 y 003): sin errores, sin efectos al repetirlas y con el comportamiento esperado (tres adjuntos en un post, tope de 30 MB, una reacción por persona y publicación, rechazo de reacciones desconocidas). No se ejecutaron contra la base real.

@@ -40,10 +40,16 @@ type PollOptionRow = {
 };
 
 type PollVoteRow = {
-  id: string;
   poll_id: string;
   option_id: string;
   voter_membership_id: string;
+};
+
+type PollVoteSummary = {
+  poll_id: string;
+  total_votes: number;
+  votes_by_option: Record<string, number>;
+  selected_option_id: string | null;
 };
 
 type PollView = {
@@ -157,6 +163,41 @@ const attachCommentCounts = async <T extends { id: string }>(params: { posts: T[
   return params.posts.map((post) => ({ ...post, commentCount: counts.get(post.id) ?? 0 }));
 };
 
+const loadPollVoteSummaries = async (params: { pollIds: string[]; eventId: string; membershipId: string }) => {
+  const { data, error } = await supabaseAdmin.rpc('get_poll_vote_summaries', {
+    p_event_id: params.eventId,
+    p_membership_id: params.membershipId,
+    p_poll_ids: params.pollIds,
+  });
+
+  if (!error) {
+    return new Map(((data ?? []) as PollVoteSummary[]).map((summary) => [summary.poll_id, summary]));
+  }
+  if (error.code !== 'PGRST202') {
+    throw new Error(error.message);
+  }
+
+  const { data: votes, error: votesError } = await supabaseAdmin.from('poll_votes')
+    .select('poll_id, option_id, voter_membership_id').in('poll_id', params.pollIds);
+  if (votesError) {
+    throw new Error(votesError.message);
+  }
+
+  const summaries = new Map<string, PollVoteSummary>();
+  for (const vote of (votes ?? []) as PollVoteRow[]) {
+    const summary = summaries.get(vote.poll_id) ?? {
+      poll_id: vote.poll_id, total_votes: 0, votes_by_option: {}, selected_option_id: null,
+    };
+    summary.total_votes += 1;
+    summary.votes_by_option[vote.option_id] = (summary.votes_by_option[vote.option_id] ?? 0) + 1;
+    if (summary.selected_option_id === null && vote.voter_membership_id === params.membershipId) {
+      summary.selected_option_id = vote.option_id;
+    }
+    summaries.set(vote.poll_id, summary);
+  }
+  return summaries;
+};
+
 // Enriquece posts tipo encuesta con opciones, votos y estado del voto propio.
 const attachPollDataToPosts = async (params: {
   posts: NormalizedPost[];
@@ -194,25 +235,20 @@ const attachPollDataToPosts = async (params: {
   const pollIds = polls.map((poll) => poll.id);
 
   // Opciones y votos son independientes entre sí: se piden a la vez.
-  const [{ data: optionsData, error: optionsError }, { data: votesData, error: votesError }] = await Promise.all([
+  const [{ data: optionsData, error: optionsError }, summaries] = await Promise.all([
     supabaseAdmin
       .from('poll_options')
       .select('id, poll_id, option_text, sort_order')
       .in('poll_id', pollIds)
       .order('sort_order', { ascending: true }),
-    supabaseAdmin.from('poll_votes').select('id, poll_id, option_id, voter_membership_id').in('poll_id', pollIds),
+    loadPollVoteSummaries({ pollIds, eventId: params.eventId, membershipId: params.membership.id }),
   ]);
 
   if (optionsError) {
     throw new Error(optionsError.message);
   }
 
-  if (votesError) {
-    throw new Error(votesError.message);
-  }
-
   const options = (optionsData ?? []) as PollOptionRow[];
-  const votes = (votesData ?? []) as PollVoteRow[];
 
   const pollByPostId = new Map<string, PollRow>();
   polls.forEach((poll) => {
@@ -224,13 +260,6 @@ const attachPollDataToPosts = async (params: {
     const list = optionsByPollId.get(option.poll_id) ?? [];
     list.push(option);
     optionsByPollId.set(option.poll_id, list);
-  });
-
-  const votesByPollId = new Map<string, PollVoteRow[]>();
-  votes.forEach((vote) => {
-    const list = votesByPollId.get(vote.poll_id) ?? [];
-    list.push(vote);
-    votesByPollId.set(vote.poll_id, list);
   });
 
   return params.posts.map((post) => {
@@ -245,17 +274,8 @@ const attachPollDataToPosts = async (params: {
     }
 
     const pollOptions = optionsByPollId.get(poll.id) ?? [];
-    const pollVotes = votesByPollId.get(poll.id) ?? [];
-    const totalVotes = pollVotes.length;
-    const selectedVote = pollVotes.find(
-      (vote) => vote.voter_membership_id === params.membership.id
-    );
-    // Solo existe un voto activo por usuario/poll desde reglas de negocio.
-
-    const votesByOption = new Map<string, number>();
-    pollVotes.forEach((vote) => {
-      votesByOption.set(vote.option_id, (votesByOption.get(vote.option_id) ?? 0) + 1);
-    });
+    const votes = summaries.get(poll.id);
+    const totalVotes = votes?.total_votes ?? 0;
 
     const pollView: PollView = {
       id: poll.id,
@@ -268,7 +288,7 @@ const attachPollDataToPosts = async (params: {
         poll.author_membership_id === params.membership.id &&
         !post.isDeleted,
       options: pollOptions.map((option) => {
-        const votesCount = votesByOption.get(option.id) ?? 0;
+        const votesCount = votes?.votes_by_option[option.id] ?? 0;
         const percentage = totalVotes > 0 ? Math.round((votesCount / totalVotes) * 100) : 0;
 
         return {
@@ -276,7 +296,7 @@ const attachPollDataToPosts = async (params: {
           text: option.option_text,
           votes: votesCount,
           percentage,
-          isSelectedByMe: selectedVote?.option_id === option.id,
+          isSelectedByMe: votes?.selected_option_id === option.id,
         };
       }),
     };
