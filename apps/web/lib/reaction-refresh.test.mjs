@@ -63,3 +63,21 @@ test("serializa las recargas y conserva un solo refresco pendiente", async () =>
     refresh.cancel();
     assert.equal(calls, 2);
 });
+
+test("el jitter retrasa la recarga hasta el máximo configurado", async () => {
+    const originalRandom = Math.random;
+    Math.random = () => 0.5;
+    let calls = 0;
+    const refresh = createDebouncedRefresh(async () => { calls += 1; }, 5, 60);
+
+    try {
+        refresh.schedule();
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        assert.equal(calls, 0);
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        assert.equal(calls, 1);
+    } finally {
+        Math.random = originalRandom;
+        refresh.cancel();
+    }
+});

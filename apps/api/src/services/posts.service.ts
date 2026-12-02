@@ -410,13 +410,17 @@ const loadPollByPost = async (params: { postId: string; eventId: string }) => {
   return (poll as PollRow | null) ?? null;
 };
 
+const DEFAULT_FEED_LIMIT = 50;
+
 // Lista posts por muro aplicando RBAC, soft delete y enriquecimiento de encuestas.
 export const getPostsByWall = async (params: {
   muro?: string;
   eventId: string;
   membership: AuthMembership;
+  limit?: number;
 }) => {
   const muro = params.muro ?? 'general';
+  const limit = params.limit ?? DEFAULT_FEED_LIMIT;
 
   const walls = await loadWallsByEvent(params.eventId);
   const matchedWall = findWallBySlug(walls, muro);
@@ -442,17 +446,22 @@ export const getPostsByWall = async (params: {
     .select(POST_SELECT)
     .eq('event_id', params.eventId)
     .eq('wall_id', matchedWall.id)
+    .eq('status', 'VISIBLE')
     .is('deleted_at', null)
     // Los fijados conservan prioridad aunque existan publicaciones mas recientes.
     .order('is_pinned', { ascending: false })
     .order('pinned_at', { ascending: false, nullsFirst: false })
-    .order('created_at', { ascending: false });
+    .order('created_at', { ascending: false })
+    // Una fila extra indica si quedan más sin cargarlas.
+    .limit(limit + 1);
 
   if (postsError) {
     throw new Error(postsError.message);
   }
 
-  const sourcePosts = ((posts ?? []) as PostRow[]).filter((post) => post.status === 'VISIBLE');
+  const fetched = ((posts ?? []) as PostRow[]).filter((post) => post.status === 'VISIBLE');
+  const hasMore = fetched.length > limit;
+  const sourcePosts = fetched.slice(0, limit);
 
   const normalizedPosts = sourcePosts.map((post) => normalizePost(post, params.membership));
 
@@ -484,6 +493,7 @@ export const getPostsByWall = async (params: {
     body: {
       wall: wallView,
       posts: postsWithAttachments,
+      hasMore,
     },
   };
 };
