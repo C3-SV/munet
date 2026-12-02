@@ -1,4 +1,4 @@
-export const createDebouncedRefresh = (refresh: () => Promise<unknown>, delayMs = 200) => {
+export const createDebouncedRefresh = (refresh: () => Promise<unknown>, delayMs = 200, jitterMs = 0) => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let inFlight = false;
     let queued = false;
@@ -27,7 +27,8 @@ export const createDebouncedRefresh = (refresh: () => Promise<unknown>, delayMs 
     const schedule = () => {
         if (cancelled) return;
         if (timer) clearTimeout(timer);
-        timer = setTimeout(() => void run(), delayMs);
+        // El jitter reparte entre clientes las recargas disparadas por un mismo evento Realtime.
+        timer = setTimeout(() => void run(), delayMs + Math.random() * jitterMs);
     };
 
     return {

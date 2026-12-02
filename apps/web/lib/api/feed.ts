@@ -27,6 +27,7 @@ export type FeedResponse = {
         canPublish: boolean;
     };
     posts: Post[];
+    hasMore?: boolean;
 };
 
 type FeedRequestContext = {
@@ -49,9 +50,10 @@ type CreatePostInput = FeedRequestContext & {
 export const getFeedPosts = async (
     muro: string,
     context: FeedRequestContext,
+    limit?: number,
 ): Promise<FeedResponse> =>
     // Carga feed de un muro con control RBAC aplicado por backend.
-    requestApi<FeedResponse>(`/posts?muro=${encodeURIComponent(muro)}`, {
+    requestApi<FeedResponse>(`/posts?muro=${encodeURIComponent(muro)}${limit ? `&limit=${limit}` : ""}`, {
         method: "GET",
         token: context.token,
         eventId: context.eventId,

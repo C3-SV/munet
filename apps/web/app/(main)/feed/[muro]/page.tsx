@@ -24,6 +24,10 @@ import { useNotificationsStore } from "../../../../stores/notifications.store";
 import type { EventWall, Post } from "../../../../types/common";
 
 // Mensajes humanos: el detalle técnico no llega al participante.
+// Publicaciones por tramo y dispersión máxima de las recargas por Realtime.
+const FEED_PAGE_SIZE = 50;
+const REFRESH_JITTER_MS = 3000;
+
 const FEED_LOAD_ERROR = "No se pudieron cargar las publicaciones. Revisa tu conexión e inténtalo de nuevo.";
 const FEED_PUBLISH_ERROR = "No se pudo publicar tu publicación. Tu texto sigue en el editor; revisa tu conexión e inténtalo de nuevo.";
 const FEED_PUBLISH_ATTACHMENT_ERROR = "No se pudo publicar con el archivo adjunto. Tu texto y el archivo siguen en el editor; inténtalo de nuevo.";
@@ -70,6 +74,25 @@ const Feed = () => {
     const [walls, setWalls] = useState<EventWall[]>([]);
     // Incrementar fuerza una nueva carga del muro (botón "Reintentar").
     const [reloadKey, setReloadKey] = useState(0);
+    // El feed se pide por tramos: cada refresco conserva lo ya cargado sin traer todo el muro.
+    const feedLimitRef = useRef(FEED_PAGE_SIZE);
+    const [hasMore, setHasMore] = useState(false);
+    const [isLoadingMore, setIsLoadingMore] = useState(false);
+    const handleLoadMore = async () => {
+        if (!token || !eventId) return;
+        setIsLoadingMore(true);
+        feedLimitRef.current += FEED_PAGE_SIZE;
+        try {
+            const response = await getFeedPosts(muroParam, { token, eventId }, feedLimitRef.current);
+            setPosts(response.posts);
+            setHasMore(Boolean(response.hasMore));
+        } catch {
+            feedLimitRef.current -= FEED_PAGE_SIZE;
+            setError(FEED_LOAD_ERROR);
+        } finally {
+            setIsLoadingMore(false);
+        }
+    };
 
     useEffect(() => {
         // Muros accesibles del evento para el selector rapido en movil.
@@ -114,11 +137,12 @@ const Feed = () => {
             }
 
             try {
-                const response = await getFeedPosts(muroParam, { token, eventId });
+                const response = await getFeedPosts(muroParam, { token, eventId }, feedLimitRef.current);
 
                 if (!cancelled) {
                     setActiveWall(response.wall);
                     setPosts(response.posts);
+                    setHasMore(Boolean(response.hasMore));
                     setError(null);
                     setIsForbidden(false);
                 }
@@ -139,6 +163,8 @@ const Feed = () => {
         };
 
         // Al cambiar de contexto no se conservan publicaciones del anterior.
+        feedLimitRef.current = FEED_PAGE_SIZE;
+        setHasMore(false);
         setActiveWall(null);
         setPosts([]);
         setPublishError(null);
@@ -188,7 +214,7 @@ const Feed = () => {
                 // Se reintenta en la próxima consulta.
             }
         };
-        const refresh = createDebouncedRefresh(refreshReactions);
+        const refresh = createDebouncedRefresh(refreshReactions, 200, REFRESH_JITTER_MS);
         const fallbackIntervalMs = 30000;
         const realtimeReconcileIntervalMs = 120000;
         let fallbackTimer: number | null = null;
@@ -293,11 +319,12 @@ const Feed = () => {
 
         const refreshPosts = async () => {
             try {
-                const response = await getFeedPosts(muroParam, { token, eventId });
+                const response = await getFeedPosts(muroParam, { token, eventId }, feedLimitRef.current);
 
                 if (!cancelled) {
                     setActiveWall(response.wall);
                     setPosts(response.posts);
+                    setHasMore(Boolean(response.hasMore));
                 }
             } catch (refreshError) {
                 if (!cancelled) {
@@ -309,7 +336,7 @@ const Feed = () => {
                 }
             }
         };
-        const refresh = createDebouncedRefresh(refreshPosts);
+        const refresh = createDebouncedRefresh(refreshPosts, 200, REFRESH_JITTER_MS);
 
         // Un filtro por encuesta: evita reconsultar por votos de otros eventos o muros.
         pollIds.forEach((pollId) => {
@@ -768,7 +795,8 @@ const Feed = () => {
                                     ))}
                                 </div>
                             ) : sortedAndFilteredPosts.length > 0 && token && eventId ? (
-                                sortedAndFilteredPosts.map((post) => (
+                                <>
+                                {sortedAndFilteredPosts.map((post) => (
                                     <PostCard
                                         key={post.id}
                                         post={post}
@@ -785,7 +813,19 @@ const Feed = () => {
                                         onPostUpdated={handlePostUpdated}
                                         onPostDeleted={handlePostDeleted}
                                     />
-                                ))
+                                ))}
+                                {hasMore && (
+                                    <button
+                                        type="button"
+                                        disabled={isLoadingMore}
+                                        onClick={() => void handleLoadMore()}
+                                        className="font-body text-sm py-3 rounded-[var(--radius-lg)]"
+                                        style={{ border: "1px solid var(--border-color)", color: "var(--text-muted)" }}
+                                    >
+                                        {isLoadingMore ? "Cargando..." : "Ver publicaciones anteriores"}
+                                    </button>
+                                )}
+                                </>
                             ) : (
                                 <div
                                     className="flex justify-center py-12 rounded-[var(--radius-lg)]"

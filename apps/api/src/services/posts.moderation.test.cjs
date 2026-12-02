@@ -49,6 +49,8 @@ test('feed selecciona y expone fijados y ordena antes de los posts recientes', a
   assert.match(types.POST_SELECT, /pinned_at/);
   assert.deepEqual(steps.filter(s => s[0] === 'order').map(s => s[1]), ['is_pinned', 'pinned_at', 'created_at']);
   assert.ok(steps.filter(s => s[0] === 'order').every(s => s[2].ascending === false));
+  assert.deepEqual(steps.find(s => s[0] === 'limit'), ['limit', 51]);
+  assert.equal(result.body.hasMore, false);
 });
 
 test('feed incluye commentCount con comentarios visibles por post', async () => {

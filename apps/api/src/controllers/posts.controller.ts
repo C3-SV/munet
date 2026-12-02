@@ -32,7 +32,11 @@ export const listPosts = async (req: Request, res: Response) => {
       return res.status(403).json({ error: 'No perteneces a este evento' });
     }
 
-    const result = await getPostsByWall({ muro, eventId, membership });
+    // Tope por solicitud: un muro grande no debe cargarse completo en cada refresco.
+    const requested = Number.parseInt(String(req.query.limit ?? ''), 10);
+    const limit = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 200) : undefined;
+
+    const result = await getPostsByWall({ muro, eventId, membership, limit });
 
     return res.status(result.status).json(result.body);
   } catch (error) {

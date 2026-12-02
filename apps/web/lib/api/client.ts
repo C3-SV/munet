@@ -16,6 +16,9 @@ export class ApiError extends Error {
     }
 }
 
+const REQUEST_TIMEOUT_MS = 30000;
+const RETRYABLE_STATUSES = new Set([502, 503, 504, 520]);
+
 type RequestOptions = {
     method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
     token: string;
@@ -52,16 +55,33 @@ export const requestApi = async <T>(
     }
 
     // Cliente base para requests autenticados; agrega token y evento activo.
-    const response = await fetch(buildApiUrl(API_URL, path), {
-        method,
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-            ...(eventId ? { "x-event-id": eventId } : {}),
-        },
-        cache,
-        ...(body ? { body: JSON.stringify(body) } : {}),
-    });
+    const send = () =>
+        fetch(buildApiUrl(API_URL, path), {
+            method,
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+                ...(eventId ? { "x-event-id": eventId } : {}),
+            },
+            cache,
+            // Sin tope, una API o Supabase colgados dejan la pantalla cargando sin error.
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+            ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+
+    let response: Response;
+    try {
+        response = await send();
+        // Solo las lecturas se reintentan: repetir una escritura podría duplicarla.
+        if (method === "GET" && RETRYABLE_STATUSES.has(response.status)) {
+            await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 1000));
+            response = await send();
+        }
+    } catch (error) {
+        if (method !== "GET") throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 + Math.random() * 1000));
+        response = await send();
+    }
 
     const payload = await response.json().catch(() => ({}));
 
