@@ -94,7 +94,7 @@ const RETIRED = { id: COMMITTEE_DELETED, name: 'Comite retirado', deleted_at: '2
 // Fila de profiles con la membership embebida, igual que devuelve el !inner.
 // Incluye participant_code y email para comprobar que nunca salen en la respuesta.
 const row = (id, first, last, options = {}) => {
-  const { alias = null, eventId = 'event', status = 'ACTIVE', deletedAt = null, committee = null, delegation = null } = options;
+  const { alias = null, eventId = 'event', status = 'ACTIVE', deletedAt = null, committee = null, delegation = null, delegationName = null } = options;
   return {
     event_membership_id: id,
     first_name: first,
@@ -108,6 +108,7 @@ const row = (id, first, last, options = {}) => {
       committee_id: committee ? committee.id : null,
       committees: committee,
       delegation_code: delegation,
+      delegation_name: delegationName,
       participant_code: `COD-${id}`,
       email: `${id}@example.test`,
     },
@@ -183,7 +184,7 @@ test('deja de leer en cuanto confirma que existe una pagina siguiente', async ()
 
 test('compara sin tildes, sin mayusculas y con forma Unicode distinta', async () => {
   const profiles = [
-    row('m-1', 'Jose', 'Muñoz', { alias: 'Pepé', delegation: '#042' }),
+    row('m-1', 'Jose', 'Muñoz', { alias: 'Pepé', delegation: '#042', delegationName: 'México' }),
     row('m-2', 'Ana', 'Pérez'),
     row('m-3', 'Lucía', 'Ñúñez', { alias: 'Lu' }),
     row('m-4', 'Lucia', 'Vargas'),
@@ -192,12 +193,17 @@ test('compara sin tildes, sin mayusculas y con forma Unicode distinta', async ()
     ['munoz', ['m-1']], ['MUÑOZ', ['m-1']], ['José', ['m-1']], ['pepe', ['m-1']], ['PEPÉ', ['m-1']],
     ['nunez', ['m-3']], ['ñúñez', ['m-3']], ['perez', ['m-2']], ['Pérez', ['m-2']],
     ['lucia', ['m-3', 'm-4']], ['Lucía', ['m-3', 'm-4']], ['#042', ['m-1']], ['042', ['m-1']],
-    ['noexiste', []],
+    ['mexico', ['m-1']], ['MÉXICO', ['m-1']], ['noexiste', []],
   ];
   for (const [q, expected] of cases) {
     const { result } = await directory(profiles, { q });
     assert.deepEqual([...ids(result)].sort(), expected, `Busqueda: ${q}`);
   }
+});
+
+test('busca por nombre de comite aun con el filtro de comite activo', async () => {
+  const { result } = await directory([row('m-1', 'Ana', 'Perez', { committee: CSNU })], { q: 'csnu', committeeId: COMMITTEE_CSNU });
+  assert.deepEqual(ids(result), ['m-1']);
 });
 
 test('reparte personas con el mismo nombre en paginas sin repetir ni omitir', async () => {

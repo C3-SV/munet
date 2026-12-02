@@ -236,6 +236,15 @@ test("directorio: q con # y código de delegación encuentra a la persona", () =
     assert.ok(found.some((entry) => entry.membershipId === target.membershipId));
 });
 
+test("directorio: busca el nombre de delegación aunque no coincida con el nombre", () => {
+    const state = cloneState(STATE);
+    const target = state.people.find((person) => person.role === "PARTICIPANT");
+    target.delegation = "México";
+    target.firstName = "Ana";
+    const found = directory("?q=mexico&limit=100", state).participants;
+    assert.ok(found.some((entry) => entry.membershipId === target.membershipId));
+});
+
 test("directorio: q encuentra el alias editado", () => {
     const state = cloneState(STATE);
     const target = state.people.find((person) => person.role === "PARTICIPANT");

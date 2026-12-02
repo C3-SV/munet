@@ -12,7 +12,7 @@ Base local predeterminada `http://localhost:3002`. Todas las rutas requieren `Au
 | `GET /auth/context` | JWT | Usuario y membresías activas. |
 | `GET /events/:eventId/walls` | Membresía activa del evento | Metadatos y banderas de acceso/publicación. |
 | `GET /events/:eventId/committees` | Membresía activa del evento | Comités del evento. |
-| `GET /events/:eventId/participants?q=&committee_id=&page=&limit=` | JWT y membresía activa del evento; `x-event-id`, si se envía, debe coincidir | Directorio paginado: `{ participants, page, limit, hasMore }`. Filas con `membershipId`, nombres, `alias`, `committee` (`{id, name}` o `null`) y `delegationCode`. `page` ≥ 1 (por defecto 1); `limit` 1–100 (por defecto 20); `committee_id` debe ser un comité no borrado del mismo evento. Búsqueda sin distinguir tildes ni mayúsculas. Sin `participant_code` ni correo. 400 en parámetros inválidos, 403 sin membresía activa, 500 genérico si falla la base. Filtra en memoria por lotes de 500; el coste se mide en Q03. |
+| `GET /events/:eventId/participants?q=&committee_id=&page=&limit=` | JWT y membresía activa del evento; `x-event-id`, si se envía, debe coincidir | Directorio paginado: `{ participants, page, limit, hasMore }`. Filas con `membershipId`, nombres, `alias`, `committee` (`{id, name}` o `null`) y `delegationCode`. `page` ≥ 1 (por defecto 1); `limit` 1–100 (por defecto 20); `committee_id` debe ser un comité no borrado del mismo evento. Busca por nombre, alias, comité, nombre o código de delegación, sin distinguir tildes ni mayúsculas. Sin `participant_code` ni correo. 400 en parámetros inválidos, 403 sin membresía activa, 500 genérico si falla la base. Filtra en memoria por lotes de 500; el coste se mide en Q03. |
 
 ## Publicaciones y comentarios
 
@@ -57,7 +57,7 @@ Contrato propuesto en [ADR-006](../06-decisiones/ADR-006-adjuntos-en-r2-con-url-
 | Método y ruta | Entrada | Regla principal |
 |---|---|---|
 | `GET /dm/conversations` | — | Conversaciones de la membresía activa. |
-| `GET /dm/participants?search=` | Búsqueda | Participantes activos del mismo evento. Cada participante, y `otherParticipant` en las conversaciones, incluye `alias` (o `null`). |
+| `GET /dm/participants?search=` | Búsqueda | Participantes activos del mismo evento; busca por nombre, comité, rol, delegación o institución y devuelve hasta 20 coincidencias. Cada participante, y `otherParticipant` en las conversaciones, incluye `alias` (o `null`). |
 | `POST /dm/conversations` | `targetMembershipId` | Crea o reutiliza conversación 1:1. |
 | `GET /dm/conversations/:conversationId/messages` | — | Solo integrante. |
 | `POST /dm/conversations/:conversationId/messages` | `content` | Solo integrante activo. |

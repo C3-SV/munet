@@ -129,7 +129,7 @@ const handleComments = ({ params, state }: PracticeRouteContext): { comments: Po
     return { comments: comments.map((comment) => toComment(state, comment)) };
 };
 
-// Texto de búsqueda de una persona en el directorio: nombre, apellido, nombre completo, alias y código sin "#".
+// Texto de búsqueda de una persona en el directorio.
 const directoryTexts = (person: PracticePerson): string[] =>
     [
         person.firstName,
@@ -137,6 +137,8 @@ const directoryTexts = (person: PracticePerson): string[] =>
         `${person.firstName} ${person.lastName}`,
         person.alias ?? "",
         person.delegationCode.replace(/^#/, ""),
+        person.delegation,
+        PRACTICE_COMMITTEES.find((committee) => committee.id === person.committeeId)?.name ?? "",
     ].map((text) => normalizeSearch(text).trim());
 
 // Directorio: la propia persona, la cohorte y el personal (todas las membresías con perfil).

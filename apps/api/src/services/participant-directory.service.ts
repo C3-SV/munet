@@ -29,11 +29,12 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 
 // Columnas que salen del servicio. No incluir participant_code, email ni datos de auth.
 const DIRECTORY_SELECT =
-  'event_membership_id, first_name, last_name, alias, event_memberships!inner(delegation_code, committees(id, name, deleted_at))';
+  'event_membership_id, first_name, last_name, alias, event_memberships!inner(delegation_code, delegation_name, committees(id, name, deleted_at))';
 
 type DirectoryCommitteeRow = { id: string; name: string; deleted_at: string | null };
 type DirectoryMembershipRow = {
   delegation_code: string | null;
+  delegation_name: string | null;
   committees: DirectoryCommitteeRow | DirectoryCommitteeRow[] | null;
 };
 type DirectoryRow = {
@@ -126,7 +127,7 @@ const toParticipant = (row: DirectoryRow): DirectoryParticipant => {
 };
 
 // El codigo de delegacion se compara sin el prefijo "#", como en la busqueda admin.
-const matchesText = (participant: DirectoryParticipant, term: string) => {
+const matchesText = (participant: DirectoryParticipant, delegationName: string | null | undefined, term: string) => {
   if (!term) return true;
 
   return [
@@ -134,6 +135,8 @@ const matchesText = (participant: DirectoryParticipant, term: string) => {
     participant.lastName,
     `${participant.firstName} ${participant.lastName}`,
     participant.alias ?? '',
+    participant.committee?.name ?? '',
+    delegationName ?? '',
     (participant.delegationCode ?? '').replace(/^#/, ''),
   ].some((value) => foldText(value).includes(term));
 };
@@ -196,7 +199,7 @@ export const listParticipantDirectory = async (params: { eventId: string; query:
     const rows = (data ?? []) as DirectoryRow[];
     for (const row of rows) {
       const participant = toParticipant(row);
-      if (!matchesText(participant, term)) continue;
+      if (!matchesText(participant, firstItem(row.event_memberships)?.delegation_name, term)) continue;
 
       // Llegar a la posicion `end` demuestra que existe una pagina siguiente; no hace falta seguir leyendo.
       if (matchIndex === end) {
