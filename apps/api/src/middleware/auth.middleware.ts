@@ -1,6 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import { supabaseAdmin } from '../lib/supabase';
 import { getAuthContextBySupabaseAuthId } from '../services/auth-context.service';
+import { getCachedAuthUser } from '../services/auth-token-cache.service';
 import { logAudit } from '../utils/audit.logger';
 import { sendAuthUnavailable, sendAuthUserFailure } from '../utils/auth-errors';
 import { canModerateRole, isAdminRole, isSuperAdminRole } from '../utils/rbac.utils';
@@ -37,8 +38,9 @@ export const requireAuth = async (
       return res.status(401).json({ error: 'Token de autorizacion requerido' });
     }
 
-    const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(
-      token
+    // Caché de ~15 s solo del usuario validado; membresía y rol se leen siempre abajo.
+    const { data: authData, error: authError } = await getCachedAuthUser(token, (value) =>
+      supabaseAdmin.auth.getUser(value)
     );
 
     if (authError || !authData.user?.id) {

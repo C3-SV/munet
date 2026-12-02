@@ -42,6 +42,7 @@ function harness(results, service = {}) {
       assert.equal(typeof service.searchParticipants, 'function', 'Busqueda inesperada');
       return service.searchParticipants(...args);
     } };
+    if (name === '../services/auth-token-cache.service') return require('../services/auth-token-cache.service.ts');
     if (name === '../utils/password.utils') return require('../utils/password.utils.ts');
     if (name === '../utils/rbac.utils') return require('../utils/rbac.utils.ts');
     if (name === '../utils/auth-errors') return require('../utils/auth-errors.ts');

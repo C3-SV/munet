@@ -29,6 +29,7 @@ function harness({ memberships = [], invalidToken = false, token = 'Bearer valid
       const error = getUserError ?? (invalidToken ? { code: 'bad_jwt', status: 401 } : null);
       return { data: { user: error ? null : { id: 'auth-user' } }, error };
     } } } };
+    if (name === '../services/auth-token-cache.service') return require('../services/auth-token-cache.service.ts');
     if (name === '../services/auth-context.service') return {
       async getAuthContextBySupabaseAuthId(id) {
         authContextCalls.push(id);
@@ -338,4 +339,20 @@ test('la autenticación protegida no invalida una sesión cuando Auth responde 4
     assert.equal(h.res.statusCode, expected);
     assert.equal(h.nextCalls, 0);
   }
+});
+
+test('con la caché de sesión activa, membresía vacía sigue dando 401 y un rol sin permiso 403', async () => {
+  const cache = require('../services/auth-token-cache.service.ts');
+  cache.clearAuthTokenCache();
+  const jwt = `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url')}.s`;
+  const warm = harness({ token: `Bearer ${jwt}`, memberships: [{ id: 'm', event_id: 'event', role: 'ADMIN_MUN', account_status: 'ACTIVE' }] });
+  await warm.run();
+  const suspended = harness({ token: `Bearer ${jwt}`, memberships: [] });
+  await suspended.run();
+  assert.equal(suspended.calls.length, 0, 'segunda validación servida desde caché');
+  assert.equal(suspended.res.statusCode, 401);
+  const participant = harness({ token: `Bearer ${jwt}`, memberships: [{ id: 'm', event_id: 'event', role: 'PARTICIPANT', account_status: 'ACTIVE' }] });
+  await participant.run();
+  assert.equal(participant.res.statusCode, 403);
+  cache.clearAuthTokenCache();
 });
