@@ -266,12 +266,14 @@ test('activación distingue saturación y fallos transitorios de la contraseña 
   }
 });
 
-test('el contexto de una sesión conserva 429 y 503, y rechaza un JWT inválido', async () => {
-  for (const [error, expected] of [
-    [{ status: 429 }, 429], [{ status: 503 }, 503], [{ code: 'bad_jwt', status: 401 }, 401],
-  ]) {
-    const h = setup({ getUser: async () => ({ data: { user: null }, error }) });
-    await h.controller.getAuthContext({ auth: { token: 't' } }, h.res);
-    assert.equal(h.res.statusCode, expected);
-  }
+test('el contexto devuelve el usuario validado sin consultar Auth por segunda vez', async () => {
+  const { controller, res } = setup({
+    getUser: async () => { throw new Error('Llamada duplicada a Auth'); },
+  });
+  const supabaseUser = { id: 'auth1', email: 'a@b.com' };
+  const memberships = [{ id: 'm1', eventId: 'e1' }];
+  await controller.getAuthContext({ auth: { supabaseUser, memberships } }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.user, supabaseUser);
+  assert.equal(res.body.memberships, memberships);
 });

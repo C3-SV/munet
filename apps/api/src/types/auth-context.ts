@@ -1,3 +1,5 @@
+import type { User } from '@supabase/supabase-js';
+
 export type AuthMembership = {
   id: string;
   userId: string;
@@ -16,8 +18,7 @@ export type AuthMembership = {
 };
 
 export type AuthContext = {
-  token: string;
-  supabaseAuthUserId: string;
+  supabaseUser: User;
   userId: string;
   memberships: AuthMembership[];
   currentMembership?: AuthMembership;

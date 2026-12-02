@@ -2,7 +2,7 @@ import { Request, Response } from "express";
 import bcrypt from "bcrypt";
 import { supabaseAdmin, createAuthClient } from "../lib/supabase";
 import { logAuthAttempt } from "../utils/auth.logger";
-import { authAvailabilityStatus, sendAuthUnavailable, sendAuthUserFailure } from "../utils/auth-errors";
+import { authAvailabilityStatus, sendAuthUnavailable } from "../utils/auth-errors";
 import { getMembershipsByUserId } from "../services/auth-context.service";
 
 type ActivateAccountBody = {
@@ -467,27 +467,13 @@ export const login = async (req: Request<{}, {}, LoginBody>, res: Response) => {
 };
 
 // Refresca contexto de sesión usando token bearer actual.
-export const getAuthContext = async (req: Request, res: Response) => {
-    try {
-        if (!req.auth) {
-            // Requiere middleware auth previo para inyectar token+memberships en req.
-            return res.status(401).json({ error: "No autorizado" });
-        }
-
-        const { data, error } = await supabaseAdmin.auth.getUser(
-            req.auth.token,
-        );
-
-        if (error || !data.user) {
-            return sendAuthUserFailure(res, error, "Sesion invalida");
-        }
-
-        return res.json({
-            user: data.user,
-            memberships: req.auth.memberships,
-        });
-    } catch (error) {
-        console.error(error);
-        return sendAuthUnavailable(res);
+export const getAuthContext = (req: Request, res: Response) => {
+    if (!req.auth) {
+        return res.status(401).json({ error: "No autorizado" });
     }
+
+    return res.json({
+        user: req.auth.supabaseUser,
+        memberships: req.auth.memberships,
+    });
 };

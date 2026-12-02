@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AdminButton } from "../../../../../../components/admin/AdminButton";
 import { AdminEmptyState } from "../../../../../../components/admin/AdminEmptyState";
 import { AdminPageHeader } from "../../../../../../components/admin/AdminPageHeader";
@@ -17,7 +17,7 @@ import { formatDateTime } from "../../../../../../lib/format-datetime";
 import { formatRoleLabel } from "../../../../../../lib/role-label";
 import { useAuthStore } from "../../../../../../stores/auth.store";
 
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 25;
 
 const describeAuditError = (error: unknown) => {
     if (error instanceof ApiError) {
@@ -76,83 +76,50 @@ export default function EventAuditPage() {
             "Evento",
     );
 
-    const [logs, setLogs] = useState<AuditLog[]>([]);
+    if (!token || !eventId) return null;
+
+    return <EventAudit key={`${eventId}:${token}`} eventId={eventId} eventName={eventName} token={token} />;
+}
+
+function EventAudit({ eventId, eventName, token }: { eventId: string; eventName: string; token: string }) {
+    const [logs, setLogs] = useState<AuditLog[] | null>(null);
     // Cursor de la página siguiente; null cuando ya no quedan registros.
     const [nextBefore, setNextBefore] = useState<string | null>(null);
-    const [loading, setLoading] = useState(true);
+    const [pending, setPending] = useState<"first" | "more" | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [loadingMore, setLoadingMore] = useState(false);
     const [moreError, setMoreError] = useState<string | null>(null);
-    const [reloadKey, setReloadKey] = useState(0);
+    const inFlight = useRef(false);
+    const loading = pending === "first";
+    const loadingMore = pending === "more";
 
-    // Cada recarga abre una "generación"; una respuesta de una generación anterior se descarta.
-    const generation = useRef(0);
+    const loadPage = async (before?: string) => {
+        if (inFlight.current) return;
 
-    useEffect(() => {
-        if (!token || !eventId) {
-            return;
-        }
-
-        const current = ++generation.current;
-        setLoading(true);
+        inFlight.current = true;
+        setPending(before ? "more" : "first");
         setError(null);
-        setMoreError(null);
-        setLoadingMore(false);
-        setLogs([]);
-        setNextBefore(null);
-
-        listAuditLogs(token, eventId, { limit: PAGE_SIZE })
-            .then((page) => {
-                if (current === generation.current) {
-                    setLogs(page.logs);
-                    setNextBefore(page.next_before);
-                }
-            })
-            .catch((loadError: unknown) => {
-                if (current === generation.current) {
-                    setError(describeAuditError(loadError));
-                }
-            })
-            .finally(() => {
-                if (current === generation.current) {
-                    setLoading(false);
-                }
-            });
-    }, [token, eventId, reloadKey]);
-
-    const handleLoadMore = async () => {
-        if (!token || !eventId || !nextBefore || loadingMore) {
-            return;
-        }
-
-        const current = generation.current;
-        setLoadingMore(true);
         setMoreError(null);
 
         try {
-            const page = await listAuditLogs(token, eventId, {
-                limit: PAGE_SIZE,
-                before: nextBefore,
-            });
-
-            if (current === generation.current) {
-                setLogs((existing) => [...existing, ...page.logs]);
-                setNextBefore(page.next_before);
-            }
+            const page = await listAuditLogs(token, eventId, { limit: PAGE_SIZE, before });
+            setLogs((existing) => before ? [...(existing ?? []), ...page.logs] : page.logs);
+            setNextBefore(page.next_before);
         } catch (loadError) {
-            if (current === generation.current) {
-                setMoreError(describeAuditError(loadError));
+            const message = describeAuditError(loadError);
+            if (before) {
+                setMoreError(message);
+            } else {
+                setError(message);
             }
         } finally {
-            if (current === generation.current) {
-                setLoadingMore(false);
-            }
+            inFlight.current = false;
+            setPending(null);
         }
     };
 
     // La API solo incluye IP y navegador para ADMIN_TECH: la columna aparece si la respuesta los trae.
-    const showIp = logs.some((log) => log.ip_address !== undefined);
-    const showUserAgent = logs.some((log) => log.user_agent !== undefined);
+    const showIp = logs?.some((log) => log.ip_address !== undefined);
+    const showUserAgent = logs?.some((log) => log.user_agent !== undefined);
 
     return (
         <div className="max-w-5xl mx-auto space-y-6">
@@ -160,6 +127,17 @@ export default function EventAuditPage() {
                 title="Auditoría"
                 description={`Registro de acciones de ${eventName}. Solo lectura.`}
                 breadcrumb={[{ label: "Panel", href: "/admin" }, { label: "Auditoría" }]}
+                action={
+                    <AdminButton
+                        type="button"
+                        onClick={() => void loadPage()}
+                        loading={loading}
+                        disabled={pending !== null}
+                        icon={<IconRefresh size={16} />}
+                    >
+                        Consultar auditoría
+                    </AdminButton>
+                }
             />
 
             <div
@@ -177,19 +155,18 @@ export default function EventAuditPage() {
                         icon={<IconAlertTriangle size={32} />}
                         title="No se pudo cargar la auditoría"
                         description={error}
-                        action={
-                            <AdminButton
-                                variant="secondary"
-                                onClick={() => setReloadKey((value) => value + 1)}
-                                icon={<IconRefresh size={16} />}
-                            >
-                                Reintentar
-                            </AdminButton>
-                        }
                     />
                 )}
 
-                {!loading && !error && logs.length === 0 && (
+                {!loading && !error && logs === null && (
+                    <AdminEmptyState
+                        icon={<IconFile size={32} />}
+                        title="Consulta los registros del evento"
+                        description={`Cada consulta carga hasta ${PAGE_SIZE} registros.`}
+                    />
+                )}
+
+                {!loading && !error && logs?.length === 0 && (
                     <AdminEmptyState
                         icon={<IconFile size={32} />}
                         title="Sin registros de auditoría"
@@ -197,7 +174,7 @@ export default function EventAuditPage() {
                     />
                 )}
 
-                {!loading && !error && logs.length > 0 && (
+                {!loading && !error && logs && logs.length > 0 && (
                     <>
                         <div className="overflow-x-auto">
                             <table className="w-full text-left border-collapse">
@@ -355,7 +332,7 @@ export default function EventAuditPage() {
                             {nextBefore && (
                                 <AdminButton
                                     variant="secondary"
-                                    onClick={() => void handleLoadMore()}
+                                    onClick={() => void loadPage(nextBefore)}
                                     loading={loadingMore}
                                     disabled={loadingMore}
                                 >

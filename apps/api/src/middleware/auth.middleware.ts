@@ -60,8 +60,7 @@ export const requireAuth = async (
     }
 
     req.auth = {
-      token,
-      supabaseAuthUserId: authData.user.id,
+      supabaseUser: authData.user,
       userId: systemUser.id,
       memberships,
     };

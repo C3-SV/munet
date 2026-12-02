@@ -27,7 +27,7 @@ Origen principal: los seis Markdown históricos migrados. “Comprobable” sign
 | REQ-21 | RF-28–30; moderación/sanción | Pantalla `/admin/events/:id/moderation` (muros, pestañas, fijar/desfijar, eliminar con motivo); ficha y listado de participantes (`PATCH …/role`) | Moderación operativa para admin y `MODERATOR`, con motivo, auditoría y rate limit. Sin reportes, incidentes o expulsión. | Parcial | Marca «Fijado» en feed (Fiore), prueba `rbac` por alinear (Christian), borrado desde el feed del moderador. |
 | REQ-22 | RF-36/37; avisos internos persistentes | Realtime cliente | Realtime refresca; no existe entidad/historial/contador | Documentado, no implementado | Plan nuevo lo posterga |
 | REQ-23 | RF-38; CSV validado/confirmado | `admin-participants.controller.ts`; utilidades CSV | API de preview y confirmación por lote, credenciales y fallos por fila. Auditoría best-effort. | Parcial | Conectar UI y verificar persistencia y resultados parciales. |
-| REQ-24 | RF-34/RN-52–53; auditoría y consulta | audit/auth loggers | Escritura best-effort; sin consulta | Parcial / divergente | No garantiza evidencia ni denegaciones |
+| REQ-24 | RF-34/RN-52–53; auditoría y consulta | audit/auth loggers, `GET /admin/audit-logs`, página Auditoría | Escritura best-effort y [consulta administrativa bajo demanda](../01-producto/funcionalidades.md) | Parcial | La persistencia de la auditoría depende del resultado de cada escritura. |
 
 ## Reglas y criterios
 
