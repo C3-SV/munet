@@ -402,6 +402,7 @@ const Login = () => {
 
                     <div className="mt-4 text-center">
                         <Link
+                            prefetch={false}
                             href="/guia"
                             className="text-sm font-semibold hover:underline"
                             style={{ color: "var(--text-accent)" }}

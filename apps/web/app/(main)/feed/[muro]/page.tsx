@@ -214,8 +214,11 @@ const Feed = () => {
                 // Se reintenta en la próxima consulta.
             }
         };
-        const refresh = createDebouncedRefresh(refreshReactions, 200, REFRESH_JITTER_MS);
-        const fallbackIntervalMs = 30_000;
+        // Agrupa ráfagas de reacciones para reducir peticiones.
+        const refresh = createDebouncedRefresh(refreshReactions, 5_000, REFRESH_JITTER_MS, {
+            restartPendingTimer: false,
+        });
+        const fallbackIntervalMs = 120_000;
         const realtimeReconcileIntervalMs = 300_000;
         let fallbackTimer: number | null = null;
         let reconcileTimer: number | null = null;
@@ -645,6 +648,7 @@ const Feed = () => {
 
                             return (
                                 <Link
+                                    prefetch={false}
                                     key={wall.id}
                                     href={`/feed/${wall.slug}`}
                                     aria-current={isActive ? "page" : undefined}

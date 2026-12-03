@@ -31,6 +31,7 @@ const AdminNavLink = ({ item }: { item: AdminNavItem }) => {
 
     return (
         <Link
+            prefetch={false}
             href={item.href}
             onMouseEnter={() => setIsHovered(true)}
             onMouseLeave={() => setIsHovered(false)}
@@ -161,7 +162,7 @@ export const AdminSidebar = () => {
                     borderBottom: "1px solid var(--border-color)",
                 }}
             >
-                <Link href="/admin" className="shrink-0">
+                <Link prefetch={false} href="/admin" className="shrink-0">
                     {/* Logo local de tamaño fijo; next/image no aporta aquí. */}
                     <Image
                         alt="MUNET Admin"
@@ -221,7 +222,7 @@ export const AdminSidebar = () => {
             >
                 <div className="flex flex-col mt-8 md:mt-10 shrink-0">
                     <div className="flex items-center justify-between">
-                        <Link href="/admin" className="shrink-0">
+                        <Link prefetch={false} href="/admin" className="shrink-0">
                             {/* Logo local de tamaño fijo; next/image no aporta aquí. */}
                             <Image
                                 alt="MUNET Admin"
@@ -254,6 +255,7 @@ export const AdminSidebar = () => {
                     <div className="mt-3 flex flex-col gap-1.5">
                         {isAdmin && (
                             <Link
+                                prefetch={false}
                                 href="/select-event"
                                 className="inline-flex min-h-11 items-center text-xs font-bold font-heading hover:opacity-80 transition-opacity"
                                 style={{ color: "var(--text-accent)" }}
@@ -262,6 +264,7 @@ export const AdminSidebar = () => {
                             </Link>
                         )}
                         <Link
+                            prefetch={false}
                             href="/feed"
                             className="inline-flex min-h-11 items-center text-xs font-bold font-heading hover:opacity-80 transition-opacity"
                             style={{ color: "var(--text-secondary)" }}
@@ -307,6 +310,7 @@ export const AdminSidebar = () => {
                     </button>
 
                     <Link
+                        prefetch={false}
                         href="/profile"
                         className="flex min-h-11 w-full items-center gap-x-3 rounded-2xl p-3 text-left hover:bg-[var(--bg-hover)]"
                         style={{ color: "var(--text-primary)" }}

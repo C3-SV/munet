@@ -11,10 +11,10 @@ test("las reacciones del feed no se consultan por intervalo fijo", async () => {
     assert.doesNotMatch(source, /window\.setInterval\(\(\) => \{\s*if \(document\.visibilityState === "visible"\) void refreshReactions\(\);\s*\}, 10000\)/);
 });
 
-test("reconcilia cada 300 s conectado y conserva 30 s solo como respaldo visible", async () => {
+test("reconcilia cada 300 s conectado y conserva 120 s solo como respaldo visible", async () => {
     const source = await readFile(feedPath, "utf8");
 
-    assert.match(source, /const fallbackIntervalMs = 30_000/);
+    assert.match(source, /const fallbackIntervalMs = 120_000/);
     assert.match(source, /const realtimeReconcileIntervalMs = 300_000/);
     assert.match(source, /if \(!realtimeReady \|\| reconcileTimer !== null \|\| document\.visibilityState !== "visible"\) return/);
     assert.match(source, /if \(realtimeReady\) \{\s+stopFallback\(\);\s+startReconciliation\(\);/);

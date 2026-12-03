@@ -133,6 +133,7 @@ export const ChatItem = ({
 
     return (
         <Link
+            prefetch={false}
             href={href ?? `/chat/${delegate.id}`}
             className={className}
             style={{ color: "var(--text-primary)" }}

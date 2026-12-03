@@ -52,11 +52,11 @@ export default function GuidePage() {
         <main className="min-h-screen bg-[var(--bg-base)] text-[var(--text-primary)]">
             <header className="border-b border-[var(--border-color)] bg-[var(--bg-surface)]">
                 <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-                    <Link href="/guia" aria-label="MUNET, guía de uso" className="inline-flex items-center gap-3">
+                    <Link prefetch={false} href="/guia" aria-label="MUNET, guía de uso" className="inline-flex items-center gap-3">
                         <Image src="/logo-munet.png" alt="MUNET" className="h-10 w-auto" width={954} height={299} unoptimized />
                         <span className="hidden border-l border-[var(--border-color)] pl-3 text-sm font-semibold text-[var(--text-secondary)] sm:block">Guía de uso</span>
                     </Link>
-                    <Link href="/login" className="rounded-full border border-[var(--border-color)] px-4 py-2 text-sm font-semibold text-[var(--text-accent)] transition-colors hover:bg-[var(--bg-hover)]">
+                    <Link prefetch={false} href="/login" className="rounded-full border border-[var(--border-color)] px-4 py-2 text-sm font-semibold text-[var(--text-accent)] transition-colors hover:bg-[var(--bg-hover)]">
                         Ir a iniciar sesión <span aria-hidden="true">↗</span>
                     </Link>
                 </div>

@@ -137,6 +137,7 @@ export const NotificationBell = ({ align = "left" }: NotificationBellProps) => {
                                 {announcements.latest.map((item) => (
                                     <li key={item.postId}>
                                         <Link
+                                            prefetch={false}
                                             href={`/feed/${announcements.slug}`}
                                             className="block rounded-lg px-2 py-2 hover:bg-[var(--bg-surface-secondary)]"
                                         >
@@ -152,6 +153,7 @@ export const NotificationBell = ({ align = "left" }: NotificationBellProps) => {
                             </ul>
                             {announcements.unreadCount > announcements.latest.length && (
                                 <Link
+                                    prefetch={false}
                                     href={`/feed/${announcements.slug}`}
                                     className="block px-2 py-1 text-xs font-semibold font-heading"
                                     style={{ color: "var(--text-accent)" }}
@@ -172,6 +174,7 @@ export const NotificationBell = ({ align = "left" }: NotificationBellProps) => {
                                 {dms.map((item) => (
                                     <li key={item.conversationId}>
                                         <Link
+                                            prefetch={false}
                                             href={`/chat/${item.conversationId}`}
                                             className="flex items-center gap-2 rounded-lg px-2 py-2 hover:bg-[var(--bg-surface-secondary)]"
                                         >

@@ -91,7 +91,7 @@ export const Button = (props: ButtonProps) => {
     if (typeof rest.href === "string") {
         const { href, ...anchorProps } = rest as Omit<LinkButtonProps, keyof SharedButtonProps>;
         return (
-            <Link href={href} className={classes} aria-busy={loading || undefined} {...anchorProps}>
+            <Link prefetch={false} href={href} className={classes} aria-busy={loading || undefined} {...anchorProps}>
                 {content}
             </Link>
         );
