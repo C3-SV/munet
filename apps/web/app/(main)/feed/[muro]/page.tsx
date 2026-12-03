@@ -218,7 +218,7 @@ const Feed = () => {
         const refresh = createDebouncedRefresh(refreshReactions, 5_000, REFRESH_JITTER_MS, {
             restartPendingTimer: false,
         });
-        const fallbackIntervalMs = 120_000;
+        const fallbackIntervalMs = 60_000;
         const realtimeReconcileIntervalMs = 300_000;
         let fallbackTimer: number | null = null;
         let reconcileTimer: number | null = null;
