@@ -31,7 +31,7 @@ export const IconAction = ({
 
     if (href) {
         return (
-            <Link href={href} aria-label={label} title={label} className={className}>
+            <Link prefetch={false} href={href} aria-label={label} title={label} className={className}>
                 {icon}
             </Link>
         );

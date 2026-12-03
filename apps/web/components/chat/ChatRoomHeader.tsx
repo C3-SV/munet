@@ -20,6 +20,7 @@ export const ChatRoomHeader = ({ delegate }: ChatRoomHeaderProps) => {
             }}
         >
             <Link
+                prefetch={false}
                 href="/chat"
                 className="flex items-center justify-center size-11 -ml-2 rounded-lg transition-[opacity,transform,background-color,border-color,color] shrink-0"
                 style={{ color: "var(--text-secondary)" }}

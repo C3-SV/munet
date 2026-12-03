@@ -146,6 +146,7 @@ export const RowActions = ({
                                     <li key={item.label} role="none">
                                         {item.href ? (
                                             <Link
+                                                prefetch={false}
                                                 role="menuitem"
                                                 href={item.href}
                                                 className={`${MENU_ITEM_CLASS} ${toneClass}`}

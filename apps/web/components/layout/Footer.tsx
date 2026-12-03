@@ -45,6 +45,7 @@ export const Footer = () => {
 
                 <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-3 md:justify-end">
                     <Link
+                        prefetch={false}
                         href="/guia"
                         className="text-xs font-body font-semibold whitespace-nowrap hover:underline"
                         style={{ color: "var(--text-secondary)" }}

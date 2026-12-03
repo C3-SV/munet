@@ -232,6 +232,7 @@ const Directory = () => {
                             return (
                                 <li key={participant.membershipId}>
                                     <Link
+                                        prefetch={false}
                                         href={`/profile/${participant.membershipId}`}
                                         className="flex items-center gap-4 p-4 transition-opacity hover:opacity-90"
                                         style={{

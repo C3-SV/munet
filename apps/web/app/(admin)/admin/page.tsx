@@ -16,6 +16,7 @@ type AdminCard = {
 // del título: sin escala ni sombra animada.
 const AdminDashboardCard = ({ card }: { card: AdminCard }) => (
     <Link
+        prefetch={false}
         href={card.href}
         className="group block rounded-2xl border border-[var(--border-color)] p-6 hover:border-[var(--text-accent)] sm:p-8"
         style={{

@@ -141,6 +141,7 @@ const ParticipantRow = ({
                 <div className="min-w-0">
                     <Link
                         href={`/admin/events/${eventId}/participants/${participant.id}`}
+                        prefetch={false}
                         className="text-sm font-semibold font-heading hover:underline"
                         style={{ color: "var(--text-primary)" }}
                     >
