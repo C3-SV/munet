@@ -110,6 +110,7 @@ export const UserHoverCard = ({
 
                 <div className="mt-3 flex items-center gap-2">
                     <Link
+                        prefetch={false}
                         href={`/profile/${membershipId}`}
                         className="flex-1 rounded-lg px-3 py-2 text-xs font-heading font-semibold text-center"
                         style={{

@@ -38,6 +38,7 @@ export const AdminPageHeader = ({
                                 )}
                                 {crumb.href ? (
                                     <Link
+                                        prefetch={false}
                                         href={crumb.href}
                                         className="text-xs font-semibold hover:underline transition-opacity hover:opacity-80"
                                         style={{ color: "var(--text-accent)" }}

@@ -67,6 +67,7 @@ const ActiveBar = () => (
 const MenuItem = ({ item }: { item: NavItem }) => (
     <li>
         <Link
+            prefetch={false}
             href={item.href}
             aria-current={item.current ? "page" : undefined}
             // Con la barra contraída el texto se oculta: el nombre queda en el atributo accesible y el tooltip.
@@ -107,6 +108,7 @@ const CommitteeItem = ({ wall, activeSlug }: { wall: EventWall; activeSlug: stri
     return (
         <li>
             <Link
+                prefetch={false}
                 href={`/feed/${wall.slug}`}
                 aria-current={isSelected ? "page" : undefined}
                 className="relative flex min-h-11 items-center gap-2 rounded-lg py-2.5 px-3 text-sm font-medium font-heading"
@@ -422,7 +424,7 @@ export const Sidebar = () => {
                         >
                             <IconMenu size={22} />
                         </button>
-                        <Link href="/feed" className="shrink-0">
+                        <Link prefetch={false} href="/feed" className="shrink-0">
                             <Image
                                 src="/logo-munet.png"
                                 alt="MUNET"
@@ -476,7 +478,7 @@ export const Sidebar = () => {
             >
                 <div className="flex flex-col mt-8 md:mt-10 shrink-0">
                     <div className="sb-header flex items-center justify-between">
-                        <Link href="/feed" className="sb-hide shrink-0">
+                        <Link prefetch={false} href="/feed" className="sb-hide shrink-0">
                             <Image
                                 alt="MUNET"
                                 src="/logo-munet.png"
@@ -556,6 +558,7 @@ export const Sidebar = () => {
                         <div className="mt-1 flex flex-col">
                             {canSwitchEventFromSidebar && (
                                 <Link
+                                    prefetch={false}
                                     href="/select-event"
                                     className="inline-flex min-h-11 items-center text-sm font-semibold font-heading hover:underline"
                                     style={{ color: "var(--text-accent)" }}
@@ -565,6 +568,7 @@ export const Sidebar = () => {
                             )}
                             {canOpenAdminPanel && (
                                 <Link
+                                    prefetch={false}
                                     href={
                                         isModerator && activeMembership
                                             ? `/admin/events/${activeMembership.eventId}/moderation`
@@ -681,6 +685,7 @@ export const Sidebar = () => {
                     }}
                 >
                     <Link
+                        prefetch={false}
                         href="/profile"
                         aria-label={`Mi perfil: ${profileName}`}
                         title={profileName}

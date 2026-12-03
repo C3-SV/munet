@@ -645,6 +645,7 @@ const Feed = () => {
 
                             return (
                                 <Link
+                                    prefetch={false}
                                     key={wall.id}
                                     href={`/feed/${wall.slug}`}
                                     aria-current={isActive ? "page" : undefined}

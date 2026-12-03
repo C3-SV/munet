@@ -997,6 +997,7 @@ export default function AdminAssignmentsPage() {
 
                                                                     <td className="px-2 py-3 min-w-0">
                                                                         <Link
+                                                                            prefetch={false}
                                                                             href={`/admin/events/${activeEventId}/participants/${participant.id}`}
                                                                             className="block truncate text-sm font-semibold font-heading hover:underline"
                                                                             style={{ color: "var(--text-primary)" }}

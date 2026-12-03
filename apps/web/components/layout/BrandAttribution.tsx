@@ -18,6 +18,7 @@ export const BrandAttribution = ({
 
     return (
         <Link
+            prefetch={false}
             href="https://c3.com.sv"
             target="_blank"
             rel="noopener noreferrer"
